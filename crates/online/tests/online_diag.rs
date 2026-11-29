@@ -255,18 +255,6 @@ async fn host_guest_scaffolding_roundtrip() {
     t4.expect("测试 4 失败：5MB 大数据传输中断（超时 60s）");
     eprintln!("== 测试 4 OK：5MB 大数据传输完整（数据面正常）");
 
-    // 5) easytier 日志落盘验证（文件懒创建：首条日志事件才建）
-    tokio::time::sleep(Duration::from_secs(1)).await;
-    let log_path = elytra_domain::util::config_dir().join("online-easytier.log");
-    eprintln!(
-        "== 测试 5：easytier 日志 = {log_path:?} exists={}",
-        log_path.exists()
-    );
-    assert!(
-        log_path.exists(),
-        "easytier 日志应已生成（host/guest 实例运行过）"
-    );
-
     host.stop().await;
     guest.stop().await;
     eprintln!("== 会话已停止");

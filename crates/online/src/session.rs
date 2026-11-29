@@ -10,17 +10,11 @@ use std::net::{Ipv4Addr, SocketAddr};
 use std::sync::Arc;
 use std::time::Duration;
 
-use easytier::common::config::{
-    ConfigLoader, ConsoleLoggerConfig, FileLoggerConfig, LoggingConfig, TomlConfigLoader,
-};
+use easytier::common::config::{ConfigLoader, TomlConfigLoader};
 use easytier::instance::factory::{create_native_instance, NativeCoreInstance};
 use easytier_core::config::toml::{NetworkIdentity, PeerConfig};
 
 use super::scaffold::room::RoomCredential;
-use elytra_domain::util::config_dir;
-
-/// easytier 全局日志初始化锁（其 LOGGER 是进程级 OnceLock，重复 init 报错）。
-static EASYTIER_LOG_INIT: std::sync::Once = std::sync::Once::new();
 
 /// rustls 进程级 provider 安装锁（`install_default` 只允许一次，重复返回 Err）。
 static RUSTLS_PROVIDER_INIT: std::sync::Once = std::sync::Once::new();
@@ -30,30 +24,6 @@ static RUSTLS_PROVIDER_INIT: std::sync::Once = std::sync::Once::new();
 fn install_rustls_provider() {
     RUSTLS_PROVIDER_INIT.call_once(|| {
         let _ = rustls::crypto::ring::default_provider().install_default();
-    });
-}
-
-/// 初始化 easytier 文件日志（联机诊断）：记录数据面实际路由、peer/虚拟 IP、连接建立与断开原因，
-/// 输出到 exe 旁 `Elytra/online-easytier.log`（debug 级，10MB × 3 轮转）。幂等（Once）；失败仅打印 stderr。
-pub(crate) fn init_easytier_logging() {
-    EASYTIER_LOG_INIT.call_once(|| {
-        let dir = config_dir();
-        let _ = std::fs::create_dir_all(&dir);
-        let cfg = LoggingConfig {
-            file_logger: Some(FileLoggerConfig {
-                level: Some("debug".into()),
-                file: Some("online-easytier.log".into()),
-                dir: Some(dir.to_string_lossy().into_owned()),
-                size_mb: Some(10),
-                count: Some(3),
-            }),
-            console_logger: Some(ConsoleLoggerConfig {
-                level: Some("info".into()),
-            }),
-        };
-        if let Err(e) = easytier::common::log::init(&cfg, false) {
-            log::warn!("[online] easytier 日志初始化失败: {e}");
-        }
     });
 }
 
@@ -128,7 +98,6 @@ pub struct EasyTierSession {
 
 impl EasyTierSession {
     pub async fn start(config: SessionConfig) -> Result<Self, CoreError> {
-        init_easytier_logging();
         install_rustls_provider();
         let toml = build_config(&config)?;
         let instance = create_native_instance(toml).map_err(common_err_ctx_key!(
@@ -400,13 +369,5 @@ mod tests {
         assert!(toml.get_dhcp(), "guest 应 DHCP 拿 IP");
         assert!(toml.get_tcp_whitelist().is_empty());
         assert!(toml.get_port_forwards().is_empty());
-    }
-
-    #[test]
-    fn easytier_logging_inits_once() {
-        // 幂等：重复调用不 panic（easytier LOGGER 进程级单例）；
-        // 日志文件懒创建，落盘由集成测试 online_diag 验证。
-        init_easytier_logging();
-        init_easytier_logging();
     }
 }

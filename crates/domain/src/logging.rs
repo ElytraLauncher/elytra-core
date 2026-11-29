@@ -8,23 +8,28 @@ use std::path::Path;
 
 /// launcher.log 单文件上限 5 MiB：超限则在启动时轮转为 `launcher.log.1`（仅保留一份备份）。
 const MAX_LOG_BYTES: u64 = 5 * 1024 * 1024;
+/// 落盘级别：tracing span 活动记录以 TRACE 直接投递 logger，必须在此拦掉。
+const MAX_LOG_LEVEL: log::LevelFilter = log::LevelFilter::Info;
 
 /// 安装 stderr logger，并把 stdout/stderr 重定向到配置目录 `launcher.log`；进程内只调用一次。
 pub fn init() {
     init_file_logging();
     static LOGGER: StderrLogger = StderrLogger;
     let _ = log::set_logger(&LOGGER);
-    log::set_max_level(log::LevelFilter::Info);
+    log::set_max_level(MAX_LOG_LEVEL);
 }
 
 struct StderrLogger;
 
 impl log::Log for StderrLogger {
-    fn enabled(&self, _: &log::Metadata<'_>) -> bool {
-        true
+    fn enabled(&self, metadata: &log::Metadata<'_>) -> bool {
+        metadata.level() <= MAX_LOG_LEVEL
     }
 
     fn log(&self, record: &log::Record<'_>) {
+        if !self.enabled(record.metadata()) {
+            return;
+        }
         eprintln!("{}", format_record(record));
     }
 
@@ -101,6 +106,7 @@ fn rotate_if_oversized(path: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use log::Log;
     use std::path::PathBuf;
 
     #[test]
@@ -118,6 +124,32 @@ mod tests {
         assert!(line.contains("[task::runner]"), "应带模块: {line}");
         assert!(line.contains("src/task/runner.rs:42"), "应带位置: {line}");
         assert!(line.ends_with("hello"), "应带消息: {line}");
+    }
+
+    #[test]
+    fn stderr_logger_filters_above_info() {
+        let metadata = |level| {
+            log::Metadata::builder()
+                .level(level)
+                .target("tracing::span::active")
+                .build()
+        };
+        assert!(
+            !StderrLogger.enabled(&metadata(log::Level::Trace)),
+            "TRACE span 活动应被过滤"
+        );
+        assert!(
+            !StderrLogger.enabled(&metadata(log::Level::Debug)),
+            "DEBUG 应被过滤"
+        );
+        assert!(
+            StderrLogger.enabled(&metadata(log::Level::Info)),
+            "INFO 应保留"
+        );
+        assert!(
+            StderrLogger.enabled(&metadata(log::Level::Warn)),
+            "WARN 应保留"
+        );
     }
 
     fn case_dir(tag: &str) -> PathBuf {
