@@ -33,9 +33,10 @@ pub(crate) fn cache_dir() -> PathBuf {
     config_dir().join("modpacks")
 }
 
-/// 同 cache_key 的既有整合包目录与其身份标记。
+/// 同 cache_key 的既有整合包目录与其身份标记；多份（用户曾选“新建实例”）取最新目录。
 fn find_reusable_pack_dir(mc: &Path, cache_key: &str) -> Option<(String, serde_json::Value)> {
     let entries = std::fs::read_dir(mc.join("versions")).ok()?;
+    let mut best: Option<(u64, String, serde_json::Value)> = None;
     for entry in entries.flatten() {
         let dir = entry.path();
         if !dir.is_dir() {
@@ -47,11 +48,21 @@ fn find_reusable_pack_dir(mc: &Path, cache_key: &str) -> Option<(String, serde_j
         let Ok(v) = serde_json::from_str::<serde_json::Value>(&text) else {
             continue;
         };
-        if v["cache_key"].as_str() == Some(cache_key) {
-            return Some((dir.file_name()?.to_string_lossy().to_string(), v));
+        if v["cache_key"].as_str() != Some(cache_key) {
+            continue;
+        }
+        let mtime = std::fs::metadata(&dir)
+            .ok()
+            .map(|meta| modified_secs(&meta))
+            .unwrap_or(0);
+        if best
+            .as_ref()
+            .is_none_or(|(best_mtime, ..)| mtime > *best_mtime)
+        {
+            best = Some((mtime, dir.file_name()?.to_string_lossy().to_string(), v));
         }
     }
-    None
+    best.map(|(_, dir_name, marker)| (dir_name, marker))
 }
 
 /// 复用目录改名：仅当目录名仍是上次启动器写入的名字（标记 `dir_name`）时改名，保留用户手动重命名。
