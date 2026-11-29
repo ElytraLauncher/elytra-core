@@ -750,6 +750,12 @@ fn region_cache() -> &'static Mutex<LruCache<RegionKey, Arc<Vec<u8>>>> {
     &REGION_CACHE
 }
 
+/// 清空 region 原始字节与悬停 chunk 缓存；离开世界预览后调用以归还内存。
+pub fn clear_caches() {
+    region_cache().lock().clear();
+    chunk_cache().lock().clear();
+}
+
 /// 按路径、mtime、长度缓存region原始字节；锁外读盘，读失败不缓存。
 /// 返回 Arc 以便调用方在锁外安全使用，淘汰不影响已持有的 Arc。
 fn cached_region_bytes(path: &Path) -> Option<Arc<Vec<u8>>> {

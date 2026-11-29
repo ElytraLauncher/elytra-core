@@ -15,5 +15,12 @@ pub mod search;
 pub mod tile_cache;
 pub mod world_info;
 
+/// 清空世界预览的 region/chunk/群系/覆盖层解析缓存；退出地图页时调用。
+pub fn clear_world_caches() {
+    region_io::clear_caches();
+    search::clear_cache();
+    mod_color::clear_cache();
+}
+
 #[cfg(test)]
 pub(crate) mod test_support;

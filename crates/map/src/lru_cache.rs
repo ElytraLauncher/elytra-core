@@ -48,6 +48,12 @@ impl<K: CacheKey, V: Clone> LruCache<K, V> {
             self.total = self.total.saturating_sub(old.bytes);
         }
     }
+
+    /// 清空全部条目并归零字节计数。
+    pub(super) fn clear(&mut self) {
+        self.entries.clear();
+        self.total = 0;
+    }
 }
 
 #[cfg(test)]
@@ -122,5 +128,15 @@ mod tests {
         cache.insert(key(1, 1), Arc::new(vec![1u8]), 7);
         cache.get(&key(1, 1));
         assert_eq!(cache.total, 7);
+    }
+
+    #[test]
+    fn clear_releases_all_entries() {
+        let mut cache = LruCache::new(1024);
+        cache.insert(key(1, 1), Arc::new(vec![1u8]), 10);
+        cache.insert(key(2, 1), Arc::new(vec![2u8]), 20);
+        cache.clear();
+        assert!(cache.entries.is_empty(), "clear 应清空全部条目");
+        assert_eq!(cache.total, 0, "clear 应归零字节计数");
     }
 }

@@ -39,6 +39,11 @@ fn overlays() -> &'static Mutex<HashMap<PathBuf, OverlayEntry>> {
     OVERLAYS.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
+/// 清空 mod 颜色覆盖层缓存；离开世界预览后调用以归还内存。
+pub fn clear_cache() {
+    overlays().lock().unwrap().clear();
+}
+
 /// 指纹校验间隔（覆盖层复用期间 mod 变更最多延迟一个 TTL 生效）。
 const FINGERPRINT_TTL: Duration = Duration::from_secs(3);
 

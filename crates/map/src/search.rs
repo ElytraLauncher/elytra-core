@@ -56,6 +56,11 @@ fn biome_cache() -> &'static Mutex<LruCache<BiomeKey, Arc<Vec<BiomeHit>>>> {
     &BIOME_CACHE
 }
 
+/// 清空群系扫描缓存；离开世界预览后调用以归还内存。
+pub fn clear_cache() {
+    biome_cache().lock().clear();
+}
+
 /// 按 (路径, mtime, max_y) 缓存 region 的群系命中；锁外解析 + 双检。
 /// 空结果不缓存，避免临时 IO 错误固化到 mtime 失效为止。
 fn region_biome_hits(
