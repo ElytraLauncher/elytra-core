@@ -26,6 +26,22 @@ pub struct ModpackRequest {
     /// 平台项目图标 URL（本地导入为 None）；安装期下载到 versions/{dir}/pack-icon.png，失败静默跳过。
     #[serde(default)]
     pub icon_url: Option<String>,
+    /// 安装目标：自动复用同源实例 / 更新指定实例 / 强制新建。
+    #[serde(default)]
+    pub target: ModpackTarget,
+}
+
+/// 整合包安装目标（用户选择“更新现有实例”或“新建实例”时由宿主传入）。
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq, Eq)]
+#[serde(tag = "mode", rename_all = "snake_case")]
+pub enum ModpackTarget {
+    /// 同 cache_key 的既有目录复用（更新），否则新建并按 `_{n}` 消解冲突。
+    #[default]
+    Auto,
+    /// 复用指定实例目录（可能是不同来源的同名包）。
+    Existing { dir_name: String },
+    /// 跳过同源复用，强制新建实例。
+    New,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

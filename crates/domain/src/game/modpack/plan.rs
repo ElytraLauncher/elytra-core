@@ -9,7 +9,9 @@ use crate::game::loader::LoaderChoice;
 use crate::game::version::manifest::fetch_version_list;
 use crate::util::open_zip;
 use crate::util::safe_relative_path;
-use crate::util::{config_dir, fnv1a64, modified_secs, sanitize_fs_name, unique_child_dir};
+use crate::util::{
+    config_dir, fnv1a64, is_simple_name, modified_secs, sanitize_fs_name, unique_child_dir,
+};
 
 use super::curseforge::{direct_pack_file, parse_curseforge_manifest, resolve_cf_files};
 use super::detect::{detect_pack, existing_overrides};
@@ -17,7 +19,8 @@ use super::directory::parse_directory_pack;
 use super::hmcl::parse_hmcl_pack;
 use super::mcbbs::parse_mcbbs_pack;
 use super::model::{
-    ModpackRequest, OverridesRef, PackFile, PackKind, PackMetaInfo, PackPlan, PackSource,
+    ModpackRequest, ModpackTarget, OverridesRef, PackFile, PackKind, PackMetaInfo, PackPlan,
+    PackSource,
 };
 use super::modrinth::parse_modrinth_index;
 use super::multimc::parse_mmc_pack;
@@ -30,7 +33,8 @@ pub(crate) fn cache_dir() -> PathBuf {
     config_dir().join("modpacks")
 }
 
-fn find_reusable_pack_dir(mc: &Path, cache_key: &str) -> Option<String> {
+/// 同 cache_key 的既有整合包目录与其身份标记。
+fn find_reusable_pack_dir(mc: &Path, cache_key: &str) -> Option<(String, serde_json::Value)> {
     let entries = std::fs::read_dir(mc.join("versions")).ok()?;
     for entry in entries.flatten() {
         let dir = entry.path();
@@ -44,10 +48,36 @@ fn find_reusable_pack_dir(mc: &Path, cache_key: &str) -> Option<String> {
             continue;
         };
         if v["cache_key"].as_str() == Some(cache_key) {
-            return Some(dir.file_name()?.to_string_lossy().to_string());
+            return Some((dir.file_name()?.to_string_lossy().to_string(), v));
         }
     }
     None
+}
+
+/// 复用目录改名：仅当目录名仍是上次启动器写入的名字（标记 `dir_name`）时改名，保留用户手动重命名。
+fn reconcile_reused_dir(
+    versions: &Path,
+    old: &str,
+    marker: &serde_json::Value,
+    desired_base: &str,
+    legacy_default: &str,
+) -> String {
+    if old == desired_base {
+        return old.to_string();
+    }
+    let managed = marker["dir_name"]
+        .as_str()
+        .map(|name| name == old)
+        // v0.1.x 标记无 dir_name：旧版默认命名 `{包名}-{mc}` 视为启动器管理。
+        .unwrap_or_else(|| old == legacy_default);
+    if !managed {
+        return old.to_string();
+    }
+    let target = unique_child_dir(versions, desired_base);
+    match std::fs::rename(versions.join(old), versions.join(&target)) {
+        Ok(()) => target,
+        Err(_) => old.to_string(),
+    }
 }
 
 /// 包身份缓存键：`{净化包名}-{来源哈希8}`（包体缓存 / 计划文件 / 版本身份标记共用）。
@@ -80,6 +110,23 @@ pub struct PackMeta<'a> {
 
 /// 组装 PackPlan（纯函数，无网络）：非空校验、路径穿越防护、`{净化包名}-{mc}` 命名与 `_{n}` 冲突消解；overrides 由格式解析器提供。
 pub fn assemble_plan(meta: PackMeta<'_>) -> Result<PackPlan, CoreError> {
+    assemble_plan_target(meta, None, &ModpackTarget::Auto)
+}
+
+/// 同 [`assemble_plan`]，但允许宿主指定实例目录名（本地导入传包内清单名）。
+pub fn assemble_plan_named(
+    meta: PackMeta<'_>,
+    preferred_dir_name: Option<&str>,
+) -> Result<PackPlan, CoreError> {
+    assemble_plan_target(meta, preferred_dir_name, &ModpackTarget::Auto)
+}
+
+/// 同 [`assemble_plan_named`]，并按用户选择处理同源复用 / 指定实例 / 强制新建。
+pub fn assemble_plan_target(
+    meta: PackMeta<'_>,
+    preferred_dir_name: Option<&str>,
+    target: &ModpackTarget,
+) -> Result<PackPlan, CoreError> {
     let PackMeta {
         pack_name,
         cache_key,
@@ -126,11 +173,31 @@ pub fn assemble_plan(meta: PackMeta<'_>) -> Result<PackPlan, CoreError> {
         }
     }
 
-    // 包名净化统一走 util（Windows 保留名回退 "modpack"）；目录冲突 `_{n}`
-    let base_dir = format!("{}-{}", sanitize_fs_name(pack_name, "modpack"), mc_version);
-    // 优先复用同 cache_key 的版本目录（更新语义，sha1 幂等跳过才生效）；否则新建并按 `_{n}` 消解冲突
-    let version_dir_name = find_reusable_pack_dir(minecraft_dir, cache_key)
-        .unwrap_or_else(|| unique_child_dir(&minecraft_dir.join("versions"), &base_dir));
+    // 包名净化统一走 util（Windows 保留名回退 "modpack"）；本地导入优先用包内清单名。
+    let base_dir = match preferred_dir_name
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+    {
+        Some(name) => sanitize_fs_name(name, "modpack"),
+        None => format!("{}-{}", sanitize_fs_name(pack_name, "modpack"), mc_version),
+    };
+    let versions_dir = minecraft_dir.join("versions");
+    let legacy_default = format!("{}-{}", sanitize_fs_name(pack_name, "modpack"), mc_version);
+    let version_dir_name = match target {
+        ModpackTarget::Existing { dir_name }
+            if is_simple_name(dir_name) && versions_dir.join(dir_name).is_dir() =>
+        {
+            dir_name.clone()
+        }
+        ModpackTarget::New => unique_child_dir(&versions_dir, &base_dir),
+        // Auto 或无效的 Existing：同 cache_key 复用（必要时更新实例名），否则新建。
+        _ => match find_reusable_pack_dir(minecraft_dir, cache_key) {
+            Some((old, marker)) => {
+                reconcile_reused_dir(&versions_dir, &old, &marker, &base_dir, &legacy_default)
+            }
+            None => unique_child_dir(&versions_dir, &base_dir),
+        },
+    };
 
     Ok(PackPlan {
         name: pack_name.to_string(),
@@ -145,6 +212,174 @@ pub fn assemble_plan(meta: PackMeta<'_>) -> Result<PackPlan, CoreError> {
         overrides,
         kind: Some(kind),
         meta: Some(meta),
+    })
+}
+
+/// 本地导入的实例目录名：包内清单 name（附归一化版本）→ 标准名 `{mc}-{loader}-{ver}` → 压缩包文件名。
+fn preferred_local_dir_name(
+    request: &ModpackRequest,
+    meta: &PackMetaInfo,
+    mc_version: &str,
+    loader: Option<&LoaderChoice>,
+    optifine: Option<&str>,
+) -> Option<String> {
+    let PackSource::Local { path } = &request.source else {
+        return None;
+    };
+    normalized_display_name(&meta.name, &meta.version)
+        .or_else(|| {
+            let identity = pack_identity(mc_version, loader, optifine);
+            (!identity.is_empty()).then_some(identity)
+        })
+        .or_else(|| {
+            Path::new(path)
+                .file_name()
+                .map(|name| sanitize_fs_name(&name.to_string_lossy(), "modpack"))
+        })
+}
+
+/// 商业包展示名归一化：净化文件名字符；version 去掉前导 `v`，包名已含版本时不重复拼接。
+pub fn normalized_display_name(name: &str, version: &str) -> Option<String> {
+    let raw = name.trim();
+    if raw.is_empty() {
+        return None;
+    }
+    let name = sanitize_fs_name(raw, "modpack");
+    let version = normalize_pack_version(version);
+    if version.is_empty() || name.to_lowercase().contains(&version.to_lowercase()) {
+        return Some(name);
+    }
+    Some(format!("{name}-{version}"))
+}
+
+fn normalize_pack_version(version: &str) -> String {
+    let version = version.trim();
+    let version = version
+        .strip_prefix('v')
+        .or_else(|| version.strip_prefix('V'))
+        .unwrap_or(version);
+    version.trim().to_string()
+}
+
+/// 启动器识别的标准实例名：`{mc}-{loader}-{loaderVersion}`（无 loader 为 `{mc}`，OptiFine 单独标记）。
+pub fn pack_identity(
+    mc_version: &str,
+    loader: Option<&LoaderChoice>,
+    optifine: Option<&str>,
+) -> String {
+    let mc = mc_version.trim();
+    if let Some(loader) = loader {
+        return format!("{mc}-{}-{}", loader.kind.name(), loader.version.trim());
+    }
+    if let Some(optifine) = optifine.filter(|value| !value.trim().is_empty()) {
+        return format!("{mc}-optifine-{}", optifine.trim());
+    }
+    mc.to_string()
+}
+
+/// 本地导入前的只读检查结果：用于和本地实例匹配并让用户选择更新/新建。
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct PackInspection {
+    /// 清单原始包名
+    pub name: String,
+    /// 清单原始包版本
+    pub version: String,
+    pub mc_version: String,
+    pub loader: Option<LoaderChoice>,
+    pub optifine: Option<String>,
+    /// 归一化后的实例名（商业包名 + 版本，或标准名/文件名兜底）
+    pub display_name: String,
+    /// 标准身份 `{mc}-{loader}-{loaderVersion}`，用于和本地实例匹配
+    pub identity: String,
+}
+
+/// 只读解析整合包（不联网）：清单 JSON + 包内实例 JSON/JAR → 包名、MC、loader 与标准身份。
+pub fn inspect_pack(
+    zip_path: &Path,
+    request: &ModpackRequest,
+) -> Result<PackInspection, CoreError> {
+    inspect_pack_depth(zip_path, request, 0)
+}
+
+fn inspect_pack_depth(
+    zip_path: &Path,
+    request: &ModpackRequest,
+    depth: usize,
+) -> Result<PackInspection, CoreError> {
+    if depth > 2 {
+        bail_key!(
+            "errors.modpack.embeddedTooDeep",
+            "整合包嵌套层数过多\n最多支持两层内嵌包"
+        );
+    }
+    let mut archive = open_zip(zip_path, "整合包")?;
+    let detected = detect_pack(&mut archive)?;
+    drop(archive);
+    if let Some(member) = detected.embedded.as_deref() {
+        let inner = extract_embedded(zip_path, member, request)?;
+        return inspect_pack_depth(&inner, request, depth + 1);
+    }
+    let zip_text = zip_path.display().to_string();
+    let (mc_version, loader, optifine, meta) = match detected.kind {
+        PackKind::Modrinth => {
+            let parsed = parse_modrinth_index(&detected.manifest)?;
+            (parsed.mc_version, parsed.loader, None, parsed.meta)
+        }
+        PackKind::CurseForge => {
+            let parsed = parse_curseforge_manifest(&detected.manifest)?;
+            (parsed.mc_version, parsed.loader, None, parsed.meta)
+        }
+        PackKind::MultiMc => {
+            let parsed = parse_mmc_pack(&detected, &zip_text)?;
+            (
+                parsed.mc_version,
+                parsed.loader,
+                parsed.optifine,
+                parsed.meta,
+            )
+        }
+        PackKind::Directory => {
+            let parsed = parse_directory_pack(&detected, &zip_text)?;
+            (parsed.mc_version, parsed.loader, None, parsed.meta)
+        }
+        PackKind::Hmcl => {
+            let parsed = parse_hmcl_pack(&detected, &zip_text)?;
+            (parsed.mc_version, parsed.loader, None, parsed.meta)
+        }
+        PackKind::Mcbbs => {
+            let parsed = parse_mcbbs_pack(&detected, &zip_text)?;
+            (
+                parsed.mc_version,
+                parsed.loader,
+                parsed.optifine,
+                parsed.meta,
+            )
+        }
+        PackKind::PclLauncher => {
+            bail_key!(
+                "errors.modpack.embeddedMissing",
+                "带启动器整合包缺少内嵌整合包"
+            );
+        }
+    };
+    let identity = pack_identity(&mc_version, loader.as_ref(), optifine.as_deref());
+    let display_name = normalized_display_name(&meta.name, &meta.version)
+        .or_else(|| (!identity.is_empty()).then_some(identity.clone()))
+        .or_else(|| match &request.source {
+            PackSource::Local { path } => Path::new(path)
+                .file_name()
+                .map(|name| sanitize_fs_name(&name.to_string_lossy(), "modpack")),
+            PackSource::Online { .. } => None,
+        })
+        .unwrap_or_else(|| "modpack".to_string());
+    Ok(PackInspection {
+        name: meta.name,
+        version: meta.version,
+        mc_version,
+        loader,
+        optifine,
+        display_name,
+        identity,
     })
 }
 
@@ -327,6 +562,16 @@ async fn build_plan_depth(
         }
     };
 
+    // 本地导入优先用包内清单名（导出包即原实例名；完整目录包为版本 JSON id），
+    // 读不到再退回标准名/压缩包文件名；在线包仍用 `{包名}-{mc}`。
+    let preferred_dir_name = preferred_local_dir_name(
+        request,
+        &meta,
+        &mc_version,
+        loader.as_ref(),
+        optifine.as_deref(),
+    );
+
     let manifest = fetch_version_list(config).await?;
     let trimmed = mc_version.trim();
     let version_url = manifest
@@ -341,20 +586,24 @@ async fn build_plan_depth(
             )
         })?;
 
-    assemble_plan(PackMeta {
-        pack_name: &request.name,
-        cache_key: &cache_key(request),
-        mc_version: &mc_version,
-        loader,
-        optifine,
-        files,
-        restricted,
-        overrides,
-        version_url,
-        minecraft_dir: &config.minecraft_dir_abs(),
-        kind: detected.kind,
-        meta,
-    })
+    assemble_plan_target(
+        PackMeta {
+            pack_name: &request.name,
+            cache_key: &cache_key(request),
+            mc_version: &mc_version,
+            loader,
+            optifine,
+            files,
+            restricted,
+            overrides,
+            version_url,
+            minecraft_dir: &config.minecraft_dir_abs(),
+            kind: detected.kind,
+            meta,
+        },
+        preferred_dir_name.as_deref(),
+        &request.target,
+    )
 }
 
 /// PCL 带启动器包：把内嵌整合包解到缓存（不执行包内程序）；同一外层包复用已解出的副本。
@@ -406,4 +655,197 @@ pub(super) fn extract_embedded(
     std::fs::rename(&tmp, &dest)
         .map_err(common_err_ctx_key!("errors.file.write", "写入文件失败"))?;
     Ok(dest)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::game::loader::{LoaderChoice, LoaderKind};
+
+    fn local(path: &str) -> ModpackRequest {
+        ModpackRequest {
+            name: "file-stem".into(),
+            icon_url: None,
+            source: PackSource::Local { path: path.into() },
+            target: ModpackTarget::Auto,
+        }
+    }
+
+    fn meta<'a>(cache_key: &'a str, minecraft_dir: &'a Path) -> PackMeta<'a> {
+        PackMeta {
+            pack_name: "Pack",
+            cache_key,
+            mc_version: "1.21.1",
+            loader: None,
+            optifine: None,
+            files: vec![PackFile {
+                path: "mods/a.jar".into(),
+                url: "u".into(),
+                sha1: String::new(),
+                size: 0,
+            }],
+            restricted: Vec::new(),
+            overrides: Vec::new(),
+            version_url: "u".into(),
+            minecraft_dir,
+            kind: PackKind::Modrinth,
+            meta: PackMetaInfo::default(),
+        }
+    }
+
+    #[test]
+    fn target_auto_renames_managed_dir_but_keeps_manual_name() {
+        let mc = tempfile::tempdir().unwrap();
+        let versions = mc.path().join("versions");
+        let managed = versions.join("Pack-1.0");
+        std::fs::create_dir_all(&managed).unwrap();
+        std::fs::write(
+            managed.join("elytra-pack.json"),
+            r#"{"cache_key":"k","dir_name":"Pack-1.0"}"#,
+        )
+        .unwrap();
+        let plan =
+            assemble_plan_target(meta("k", mc.path()), Some("Pack-2.0"), &ModpackTarget::Auto)
+                .unwrap();
+        assert_eq!(plan.version_dir_name, "Pack-2.0");
+        assert!(versions.join("Pack-2.0").is_dir());
+        assert!(!managed.exists(), "启动器管理的目录应随版本改名");
+
+        let manual = versions.join("MyPack");
+        std::fs::create_dir_all(&manual).unwrap();
+        std::fs::write(
+            manual.join("elytra-pack.json"),
+            r#"{"cache_key":"k2","dir_name":"Pack-1.0"}"#,
+        )
+        .unwrap();
+        let plan = assemble_plan_target(
+            meta("k2", mc.path()),
+            Some("Pack-3.0"),
+            &ModpackTarget::Auto,
+        )
+        .unwrap();
+        assert_eq!(plan.version_dir_name, "MyPack", "用户手动改名不应被覆盖");
+
+        let legacy = versions.join("Pack-1.21.1");
+        std::fs::create_dir_all(&legacy).unwrap();
+        std::fs::write(legacy.join("elytra-pack.json"), r#"{"cache_key":"k3"}"#).unwrap();
+        let plan = assemble_plan_target(
+            meta("k3", mc.path()),
+            Some("Pack-4.0"),
+            &ModpackTarget::Auto,
+        )
+        .unwrap();
+        assert_eq!(plan.version_dir_name, "Pack-4.0");
+        assert!(!legacy.exists(), "旧版默认命名在升级后应随包名更新");
+    }
+
+    #[test]
+    fn target_new_ignores_reusable_dir_and_suffixes_conflict() {
+        let mc = tempfile::tempdir().unwrap();
+        let versions = mc.path().join("versions");
+        let old = versions.join("Pack-1.0");
+        std::fs::create_dir_all(&old).unwrap();
+        std::fs::write(old.join("elytra-pack.json"), r#"{"cache_key":"k"}"#).unwrap();
+        std::fs::create_dir_all(versions.join("Pack-2.0")).unwrap();
+
+        let plan =
+            assemble_plan_target(meta("k", mc.path()), Some("Pack-2.0"), &ModpackTarget::New)
+                .unwrap();
+        assert_eq!(plan.version_dir_name, "Pack-2.0_1");
+        assert!(old.is_dir(), "新建实例不得复用/移动旧目录");
+    }
+
+    #[test]
+    fn target_existing_reuses_selected_dir() {
+        let mc = tempfile::tempdir().unwrap();
+        let selected = mc.path().join("versions").join("Chosen");
+        std::fs::create_dir_all(&selected).unwrap();
+        let target = ModpackTarget::Existing {
+            dir_name: "Chosen".into(),
+        };
+        let plan = assemble_plan_target(meta("k", mc.path()), Some("Other"), &target).unwrap();
+        assert_eq!(plan.version_dir_name, "Chosen");
+    }
+
+    #[test]
+    fn local_dir_name_normalizes_commercial_name_and_falls_back() {
+        let meta = PackMetaInfo {
+            name: "Foo".into(),
+            version: "v1.2.3".into(),
+            author: String::new(),
+        };
+        assert_eq!(
+            preferred_local_dir_name(
+                &local("packs/26.3-fabric-0.20.1.mrpack"),
+                &meta,
+                "",
+                None,
+                None
+            ),
+            Some("Foo-1.2.3".into()),
+            "商业包名附归一化版本（去前导 v）"
+        );
+
+        let standard = PackMetaInfo {
+            name: "26.3-fabric-0.20.1".into(),
+            version: "26.3-fabric-0.20.1".into(),
+            author: String::new(),
+        };
+        assert_eq!(
+            preferred_local_dir_name(
+                &local("packs/26.3-fabric-0.20.1.mrpack"),
+                &standard,
+                "26.3",
+                None,
+                None
+            ),
+            Some("26.3-fabric-0.20.1".into()),
+            "包名已含版本时不重复拼接"
+        );
+
+        let empty = PackMetaInfo::default();
+        assert_eq!(
+            preferred_local_dir_name(
+                &local("packs/26.3-fabric-0.20.1.mrpack"),
+                &empty,
+                "",
+                None,
+                None
+            ),
+            Some("26.3-fabric-0.20.1.mrpack".into()),
+            "清单为空时退回压缩包文件名"
+        );
+
+        let loader = LoaderChoice {
+            kind: LoaderKind::Fabric,
+            version: "0.20.1".into(),
+        };
+        assert_eq!(
+            preferred_local_dir_name(
+                &local("packs/pack.mrpack"),
+                &empty,
+                "26.3",
+                Some(&loader),
+                None
+            ),
+            Some("26.3-fabric-0.20.1".into()),
+            "无清单名时用启动器标准身份"
+        );
+
+        let online = ModpackRequest {
+            name: "online".into(),
+            icon_url: None,
+            source: PackSource::Online {
+                url: "https://x/a.mrpack".into(),
+                sha1: String::new(),
+                size: 0,
+            },
+            target: ModpackTarget::Auto,
+        };
+        assert_eq!(
+            preferred_local_dir_name(&online, &empty, "", None, None),
+            None,
+            "在线包保持 包名-mc 命名"
+        );
+    }
 }

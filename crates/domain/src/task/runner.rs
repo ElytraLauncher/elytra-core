@@ -826,7 +826,7 @@ struct TargetDir {
     vdir: std::path::PathBuf,
 }
 
-/// 解析目标版本目录（不依赖 version JSON）：预指定（补全/修复）→ 原样；loader → `{mc}-{loader}-{ver}`；原版 → `versions/{id}` 冲突时 `{id}_{n}`（缺 client jar 的残缺目录复用重下）。
+/// 解析目标版本目录（不依赖 version JSON）：预指定（补全/修复）→ 原样；loader → `{mc}-{loader}-{ver}`（冲突 `_{n}`）；原版 → `versions/{id}` 冲突时 `{id}_{n}`（缺 client jar 的残缺目录复用重下）。
 fn resolve_target_dir(task: &DownloadTask, mc: &std::path::Path) -> TargetDir {
     if let Some(pre) = task.version_dir_name.as_deref() {
         return TargetDir {
@@ -835,16 +835,14 @@ fn resolve_target_dir(task: &DownloadTask, mc: &std::path::Path) -> TargetDir {
         };
     }
     if let Some(loader) = task.loader.as_ref() {
-        let dir_name = format!(
+        let base = format!(
             "{}-{}-{}",
             task.mc_version,
             loader.kind.name(),
             loader.version
         );
-        return TargetDir {
-            dir_name: dir_name.clone(),
-            vdir: mc.join("versions").join(&dir_name),
-        };
+        let (dir_name, vdir) = resolve_version_dir(mc, &base);
+        return TargetDir { dir_name, vdir };
     }
     // 纯 OptiFine（无 ModLoader）使用独立目录，避免覆盖原版版本 JSON
     if let Some(patch) = task
@@ -852,11 +850,9 @@ fn resolve_target_dir(task: &DownloadTask, mc: &std::path::Path) -> TargetDir {
         .as_deref()
         .filter(|p| !p.trim().is_empty())
     {
-        let dir_name = format!("{}-optifine-{}", task.mc_version, patch);
-        return TargetDir {
-            dir_name: dir_name.clone(),
-            vdir: mc.join("versions").join(&dir_name),
-        };
+        let base = format!("{}-optifine-{}", task.mc_version, patch);
+        let (dir_name, vdir) = resolve_version_dir(mc, &base);
+        return TargetDir { dir_name, vdir };
     }
     let (name, p) = resolve_version_dir(mc, &task.version_id);
     TargetDir {

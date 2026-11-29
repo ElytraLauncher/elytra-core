@@ -551,6 +551,8 @@ fn prepare_version_dir(
         serde_json::json!({
             "cache_key": cache_key(request),
             "mc_version": plan.mc_version,
+            // 启动器上次生成的目录名：仅用于同包更新时安全改名；用户手动改名后不再自动改回。
+            "dir_name": plan.version_dir_name,
         })
         .to_string(),
     ) {
@@ -1352,6 +1354,7 @@ fn sum_override_bytes(ov: &OverridesRef) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::game::modpack::ModpackTarget;
     use crate::task::{LoaderChoice, LoaderKind};
     use std::io::Write as _;
 
@@ -1501,6 +1504,7 @@ mod tests {
             name: "D".into(),
             icon_url: None,
             source: PackSource::Local { path: "p".into() },
+            target: ModpackTarget::Auto,
         };
         let plan = PackPlan {
             name: "D".into(),
@@ -1535,6 +1539,7 @@ mod tests {
             name: "P".into(),
             icon_url: None,
             source: PackSource::Local { path: "p".into() },
+            target: ModpackTarget::Auto,
         };
         let plan = PackPlan {
             name: "P".into(),
@@ -1580,6 +1585,7 @@ mod tests {
                 sha1: String::new(),
                 size: 0,
             },
+            target: ModpackTarget::Auto,
         };
         let local = ModpackRequest {
             name: "Demo".into(),
@@ -1587,6 +1593,7 @@ mod tests {
             source: PackSource::Local {
                 path: "C:/a.mrpack".into(),
             },
+            target: ModpackTarget::Auto,
         };
         assert_ne!(
             cache_key(&online),
@@ -1609,6 +1616,7 @@ mod tests {
             source: PackSource::Local {
                 path: r"C:\environment\愚者0.3.2.zip".into(),
             },
+            target: ModpackTarget::Auto,
         };
         assert_eq!(
             zip_cache_path(&local),
@@ -1624,6 +1632,7 @@ mod tests {
                 sha1: String::new(),
                 size: 0,
             },
+            target: ModpackTarget::Auto,
         };
         let cached = zip_cache_path(&online);
         assert!(cached.starts_with(cache_dir()), "在线包仍落缓存目录");
@@ -1640,11 +1649,13 @@ mod tests {
                 sha1: String::new(),
                 size: 0,
             },
+            target: ModpackTarget::Auto,
         };
         let local = ModpackRequest {
             name: "D".into(),
             icon_url: None,
             source: PackSource::Local { path: "p".into() },
+            target: ModpackTarget::Auto,
         };
         let online_steps: Vec<_> = initial_step_specs(&online)
             .into_iter()
@@ -1755,6 +1766,7 @@ mod tests {
                 name: "D".into(),
                 icon_url: None,
                 source,
+                target: ModpackTarget::Auto,
             };
             let plan = PackPlan {
                 name: "D".into(),

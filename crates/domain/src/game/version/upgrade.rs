@@ -17,7 +17,9 @@ use crate::game::version::dir::{active_minecraft_dir, find_version_json, version
 use crate::game::version::watch;
 use crate::launcher::process;
 use crate::persist;
-use crate::util::{is_safe_filename, is_simple_name, loader_from_dir, mc_version_from_dir};
+use crate::util::{
+    is_safe_filename, is_simple_name, loader_from_dir, mc_version_from_dir, unique_child_dir,
+};
 
 const BACKUP_PREFIX: &str = ".elytra-upgrade-";
 const BACKUP_META: &str = "backup.json";
@@ -752,13 +754,7 @@ fn unique_version_name(versions: &Path, base: &str, current_name: &str) -> Strin
     if base == current_name {
         return base.to_string();
     }
-    let mut name = base.to_string();
-    let mut n = 1;
-    while versions.join(&name).exists() {
-        name = format!("{base}_{n}");
-        n += 1;
-    }
-    name
+    unique_child_dir(versions, base)
 }
 
 fn normalize_target(target: &UpgradeTarget) -> Result<(String, String, Option<String>), CoreError> {

@@ -5,7 +5,7 @@ use crate::config::downloader::DownloaderConfig;
 use crate::config::game_dirs;
 use crate::error::CoreError;
 use crate::persist::downloader_config;
-use crate::util::{infer_loader_from_json, is_simple_name};
+use crate::util::{infer_loader_from_json, is_simple_name, unique_child_dir};
 use parking_lot::Mutex;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -346,15 +346,9 @@ pub fn resolve_version_dir(mc: &Path, version_id: &str) -> (String, PathBuf) {
     if find_file_in_dir(&base, "jar").is_none() {
         return (version_id.to_string(), base);
     }
-    for n in 1.. {
-        let name = format!("{}_{}", version_id, n);
-        let dir = mc.join("versions").join(&name);
-        if !dir.exists() {
-            return (name, dir);
-        }
-    }
-    // 循环必 return，此行仅为类型检查
-    unreachable!()
+    let name = unique_child_dir(&mc.join("versions"), version_id);
+    let dir = mc.join("versions").join(&name);
+    (name, dir)
 }
 
 const EXT_JSON: &str = "json";

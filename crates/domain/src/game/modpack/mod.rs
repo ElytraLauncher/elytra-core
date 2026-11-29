@@ -23,11 +23,15 @@ pub(crate) use export::{
 };
 pub use export::{pack_modpack_with, resolve_version_meta, ExportObserver};
 pub use model::{
-    ModpackRequest, OverridesRef, PackFile, PackKind, PackMetaInfo, PackPlan, PackSource,
+    ModpackRequest, ModpackTarget, OverridesRef, PackFile, PackKind, PackMetaInfo, PackPlan,
+    PackSource,
 };
 pub use modrinth::{parse_modrinth_index, ModrinthParsed};
 pub(crate) use plan::cache_dir;
-pub use plan::{assemble_plan, build_plan, cache_key, PackMeta};
+pub use plan::{
+    assemble_plan, assemble_plan_named, assemble_plan_target, build_plan, cache_key, inspect_pack,
+    normalized_display_name, pack_identity, PackInspection, PackMeta,
+};
 pub(crate) use version_meta::parse_optifine_version;
 
 #[cfg(test)]
@@ -292,6 +296,59 @@ mod tests {
         assert_eq!(mk("***"), "modpack-1.21.1", "全非法字符回退 modpack");
         assert_eq!(mk("CON"), "modpack-1.21.1", "Windows 保留名回退 modpack");
         assert_eq!(mk("  tail.  "), "tail-1.21.1", "去尾点");
+    }
+
+    /// 本地导入可用包内清单名（显式传入）；冲突追加 `_1/_2`，不同包不受影响。
+    #[test]
+    fn local_import_uses_explicit_name_with_underscore_conflicts() {
+        let mc = tempfile::tempdir().unwrap();
+        let parsed = parse_modrinth_index(MRPACK_INDEX).unwrap();
+        let mk = |key: &str| {
+            assemble_plan_named(
+                PackMeta {
+                    pack_name: "26.3-fabric-0.20.1",
+                    cache_key: key,
+                    mc_version: "26.3",
+                    loader: parsed.loader.clone(),
+                    optifine: None,
+                    files: parsed.files.clone(),
+                    restricted: Vec::new(),
+                    overrides: Vec::new(),
+                    version_url: "u".into(),
+                    minecraft_dir: mc.path(),
+                    kind: PackKind::Modrinth,
+                    meta: PackMetaInfo::default(),
+                },
+                Some("26.3-fabric-0.20.1.mrpack"),
+            )
+            .unwrap()
+            .version_dir_name
+        };
+        assert_eq!(mk("key-local"), "26.3-fabric-0.20.1.mrpack");
+        std::fs::create_dir_all(mc.path().join("versions/26.3-fabric-0.20.1.mrpack")).unwrap();
+        assert_eq!(mk("key-local-2"), "26.3-fabric-0.20.1.mrpack_1");
+    }
+
+    /// 本地导入前置检查：不联网读清单，得到归一化显示名与标准身份。
+    #[test]
+    fn inspect_pack_reads_manifest_identity_without_network() {
+        let dir = tempfile::tempdir().unwrap();
+        let zip_path = dir.path().join("a.mrpack");
+        write_mrpack_zip(&zip_path);
+        let request = ModpackRequest {
+            name: "a".into(),
+            icon_url: None,
+            source: PackSource::Local {
+                path: zip_path.display().to_string(),
+            },
+            target: ModpackTarget::Auto,
+        };
+        let info = inspect_pack(&zip_path, &request).unwrap();
+        assert_eq!(info.name, "Demo Pack");
+        assert_eq!(info.version, "v1.0");
+        assert_eq!(info.mc_version, "1.21.1");
+        assert_eq!(info.display_name, "Demo Pack-1.0");
+        assert_eq!(info.identity, "1.21.1-fabric-0.16.9");
     }
 
     /// 同 cache_key 重装复用标记目录（更新语义，sha1 跳过才生效）；不同包走常规 `{净化名}-{mc}` 命名。
@@ -660,6 +717,7 @@ mod tests {
             source: PackSource::Local {
                 path: path.display().to_string(),
             },
+            target: ModpackTarget::Auto,
         };
         let plan = build_plan(&path, &request, &downloader_config())
             .await
@@ -711,6 +769,7 @@ mod tests {
             source: PackSource::Local {
                 path: path.display().to_string(),
             },
+            target: ModpackTarget::Auto,
         };
         let plan = build_plan(&path, &request, &downloader_config())
             .await
@@ -750,6 +809,7 @@ mod tests {
             source: PackSource::Local {
                 path: path.display().to_string(),
             },
+            target: ModpackTarget::Auto,
         };
         let plan = build_plan(&path, &request, &downloader_config())
             .await
@@ -775,6 +835,7 @@ mod tests {
             source: PackSource::Local {
                 path: path.display().to_string(),
             },
+            target: ModpackTarget::Auto,
         };
         let plan = build_plan(&path, &request, &downloader_config())
             .await
@@ -820,6 +881,7 @@ mod tests {
             source: PackSource::Local {
                 path: outer.display().to_string(),
             },
+            target: ModpackTarget::Auto,
         };
         let extracted = super::plan::extract_embedded(&outer, "modpack.zip", &request).unwrap();
         assert!(extracted.is_file());
@@ -914,6 +976,7 @@ mod tests {
             source: PackSource::Local {
                 path: path.display().to_string(),
             },
+            target: ModpackTarget::Auto,
         };
         let plan = build_plan(&path, &request, &downloader_config())
             .await
@@ -952,6 +1015,7 @@ mod tests {
             source: PackSource::Local {
                 path: outer.display().to_string(),
             },
+            target: ModpackTarget::Auto,
         };
         let plan = build_plan(&outer, &request, &downloader_config())
             .await
@@ -1126,6 +1190,7 @@ mod tests {
             source: PackSource::Local {
                 path: path.display().to_string(),
             },
+            target: ModpackTarget::Auto,
         };
         let plan = build_plan(&path, &request, &downloader_config())
             .await
@@ -1162,6 +1227,7 @@ mod tests {
             source: PackSource::Local {
                 path: path.display().to_string(),
             },
+            target: ModpackTarget::Auto,
         };
         let plan = build_plan(&path, &request, &downloader_config())
             .await
