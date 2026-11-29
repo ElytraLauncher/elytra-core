@@ -433,10 +433,15 @@ async fn fetch_once<F: Fn(u64, u64) + Send + Sync>(
         0
     };
 
+    // Tokio File 的最后一块写入可能仍在阻塞线程中；drop 不会等待，调用方立即读文件会看到空内容。
+    tokio::io::AsyncWriteExt::flush(&mut file)
+        .await
+        .map_err(|e| FetchError::Io(format!("写入文件失败\n{e}")))?;
+    drop(file);
+
     // 空响应防护：0 字节一律视为失败——除非清单声明的就是零字节对象（sha1 = 空串 sha1），
     // 后者随后同样过 sha1 校验，能挡住「接受零字节但内容不该为空」的清单错误
     if downloaded == 0 && !expects_empty_object(expected_sha1) {
-        drop(file);
         let _ = std::fs::remove_file(dest);
         return Err(FetchError::Network(keyed_msg!(
             "errors.network.emptyBody",
@@ -446,16 +451,9 @@ async fn fetch_once<F: Fn(u64, u64) + Send + Sync>(
 
     // 内容校验：不匹配视同此源失败，调用方换源重试（全部失败才报错）
     if let Some(sha1) = expected_sha1 {
-        if !sha1.is_empty() {
-            // 先 flush 再校验：File 的 drop 是异步的，立即重开可能读到未落盘的旧内容（多源轮换写同一 dest 时误判 Checksum）
-            tokio::io::AsyncWriteExt::flush(&mut file)
-                .await
-                .map_err(|e| FetchError::Io(format!("写入文件失败\n{e}")))?;
-            drop(file);
-            if !file_sha1_matches(dest, sha1) {
-                let _ = std::fs::remove_file(dest);
-                return Err(FetchError::Checksum);
-            }
+        if !sha1.is_empty() && !file_sha1_matches(dest, sha1) {
+            let _ = std::fs::remove_file(dest);
+            return Err(FetchError::Checksum);
         }
     }
 
