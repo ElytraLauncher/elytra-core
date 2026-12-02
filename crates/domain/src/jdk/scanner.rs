@@ -278,10 +278,32 @@ fn candidate_dirs() -> Vec<String> {
 
 #[cfg(target_os = "macos")]
 fn candidate_dirs() -> Vec<String> {
-    env("HOME")
-        .map(|h| format!("{}/Library/Java/JavaVirtualMachines", h))
-        .into_iter()
-        .collect()
+    // 系统级 JVM 目录（Temurin/Oracle/Zulu 等 pkg 安装器的默认落点）
+    let mut dirs = vec!["/Library/Java/JavaVirtualMachines".to_string()];
+    if let Some(h) = env("HOME") {
+        dirs.push(format!("{h}/Library/Java/JavaVirtualMachines"));
+    }
+    // Homebrew openjdk keg（Apple Silicon 与 Intel 前缀）；probe_home 会补 Contents/Home
+    for prefix in ["/opt/homebrew", "/usr/local"] {
+        for keg in [
+            "openjdk",
+            "openjdk@8",
+            "openjdk@11",
+            "openjdk@17",
+            "openjdk@21",
+            "openjdk@25",
+        ] {
+            dirs.push(format!("{prefix}/opt/{keg}/libexec/openjdk.jdk"));
+        }
+    }
+    // 与 Windows/Linux 分支对齐：尊重 JAVA_HOME / JDK_HOME（CI 与自定义安装常见）
+    if let Ok(h) = std::env::var("JAVA_HOME") {
+        dirs.push(h);
+    }
+    if let Ok(h) = std::env::var("JDK_HOME") {
+        dirs.push(h);
+    }
+    dirs
 }
 
 // 从环境变量种获取（仅 Windows/macOS 的 candidate_dirs 使用；Linux 分支内联 std::env::var）
@@ -322,6 +344,41 @@ mod tests {
             "bundle 布局的 JAVA_HOME 应被深度 4 的扫描命中: {found:?}"
         );
         std::fs::remove_dir_all(&base).unwrap();
+    }
+
+    /// macOS 候选目录应覆盖系统级 JVM 目录与 JAVA_HOME/JDK_HOME（与 Windows/Linux 对齐）。
+    /// 会修改进程环境变量，需串行运行（CI 以 --test-threads=1 执行）。
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn macos_candidates_cover_system_dir_and_java_home() {
+        let base =
+            std::env::temp_dir().join(format!("elytra-jdk-macos-env-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&base).unwrap();
+        let prev_home = std::env::var("JAVA_HOME").ok();
+        let prev_jdk = std::env::var("JDK_HOME").ok();
+        std::env::set_var("JAVA_HOME", &base);
+        std::env::set_var("JDK_HOME", &base);
+        let dirs = candidate_dirs();
+        match prev_home {
+            Some(v) => std::env::set_var("JAVA_HOME", v),
+            None => std::env::remove_var("JAVA_HOME"),
+        }
+        match prev_jdk {
+            Some(v) => std::env::set_var("JDK_HOME", v),
+            None => std::env::remove_var("JDK_HOME"),
+        }
+        let _ = std::fs::remove_dir_all(&base);
+        let want = base.to_string_lossy().to_string();
+        assert!(
+            dirs.contains(&want),
+            "JAVA_HOME/JDK_HOME 应进入候选目录: {dirs:?}"
+        );
+        assert!(
+            dirs.iter()
+                .any(|d| d == "/Library/Java/JavaVirtualMachines"),
+            "系统级 JVM 目录应进入候选目录: {dirs:?}"
+        );
     }
 
     #[test]
