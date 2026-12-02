@@ -905,6 +905,7 @@ mod tests {
 
     /// 端到端网络测试：拉真实资源索引 → 对象清单 → 多线程 sha1 扫描。
     #[tokio::test]
+    #[ignore = "真实网络：拉资源索引并扫描对象"]
     async fn count_assets_all_end_to_end() {
         let cfg = DownloaderConfig::default();
         let mc = std::env::temp_dir().join(format!("elytra_caa_e2e_{}", std::process::id()));

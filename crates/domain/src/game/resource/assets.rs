@@ -360,6 +360,7 @@ mod tests {
 
     /// 端到端：fetch_asset_index 经代理/直连拉官方资源索引应成功；离线/黑洞环境超时报错。
     #[tokio::test]
+    #[ignore = "真实网络：拉官方资源索引"]
     async fn fetch_asset_index_end_to_end() {
         let cfg = DownloaderConfig::default();
         let mc = std::env::temp_dir().join(format!("elytra_assets_e2e_{}", std::process::id()));
