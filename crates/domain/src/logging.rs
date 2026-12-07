@@ -39,7 +39,13 @@ impl log::Log for StderrLogger {
 fn format_record(record: &log::Record<'_>) -> String {
     let ts = chrono::Local::now().format("%Y-%m-%d %H:%M:%S%.3f");
     let target = record.target();
-    let file = record.file().unwrap_or("?");
+    // git/registry 依赖由 rustc 以绝对路径编译，file!() 会带出构建机路径与用户名；
+    // target 已是完整模块路径，取文件名足以定位。
+    let file = record
+        .file()
+        .and_then(|file| Path::new(file).file_name())
+        .and_then(|name| name.to_str())
+        .unwrap_or("?");
     let line = record.line().unwrap_or(0);
     format!(
         "[{ts}] [{level:<5}] [{target}] {file}:{line} {}",
@@ -122,8 +128,24 @@ mod tests {
         assert!(line.starts_with('['), "应带时间戳: {line}");
         assert!(line.contains("[WARN ]"), "应带级别: {line}");
         assert!(line.contains("[task::runner]"), "应带模块: {line}");
-        assert!(line.contains("src/task/runner.rs:42"), "应带位置: {line}");
+        assert!(line.contains("runner.rs:42"), "应带位置: {line}");
         assert!(line.ends_with("hello"), "应带消息: {line}");
+    }
+
+    #[test]
+    fn absolute_dependency_path_logs_only_file_name() {
+        let record = log::Record::builder()
+            .args(format_args!("hello"))
+            .level(log::Level::Warn)
+            .target("elytra_domain::game::version::source")
+            .file(Some(
+                "/home/runner/.cargo/git/checkouts/elytra-core/hash/crates/domain/src/source.rs",
+            ))
+            .line(Some(139))
+            .build();
+        let line = format_record(&record);
+        assert!(line.contains("source.rs:139"), "应只保留文件名: {line}");
+        assert!(!line.contains(".cargo"), "不得带出构建机绝对路径: {line}");
     }
 
     #[test]
