@@ -12,7 +12,7 @@ use super::identify::{file_sha1, QUERY_CONCURRENCY};
 use super::scan::LocalModFile;
 use super::update::modrinth_loader_filter;
 use crate::downloader::fetcher;
-use crate::game::community::{api_routes, api_urls, get_json_multi, ApiPlatform};
+use crate::game::community::{api_routes, api_urls, get_json_multi, loader_accepts, ApiPlatform};
 
 /// 单个 Mod 的升级兼容状态。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -324,7 +324,7 @@ fn local_status(
     if !meta
         .loaders
         .iter()
-        .any(|loader| *loader == target_loader || (target_loader == "quilt" && *loader == "fabric"))
+        .any(|loader| loader_accepts(target_loader, loader))
     {
         return (
             UpgradeModStatus::Incompatible,
@@ -432,9 +432,7 @@ fn optifine_status(
 }
 
 fn loaders_include(loaders: &[String], target: &str) -> bool {
-    loaders
-        .iter()
-        .any(|loader| loader == target || (target == "quilt" && loader == "fabric"))
+    loaders.iter().any(|loader| loader_accepts(target, loader))
 }
 
 // ── Modrinth 查询 ──────────────────────────────────────────────

@@ -29,8 +29,9 @@ pub use model::{
 pub use modrinth::{parse_modrinth_index, ModrinthParsed};
 pub(crate) use plan::cache_dir;
 pub use plan::{
-    assemble_plan, assemble_plan_named, assemble_plan_target, build_plan, cache_key, inspect_pack,
-    normalized_display_name, pack_identity, PackInspection, PackMeta,
+    assemble_plan, assemble_plan_named, assemble_plan_target, build_plan, cache_key, find_pack_dir,
+    inspect_pack, normalized_display_name, pack_identity, pack_identity_from_parts, PackInspection,
+    PackMeta,
 };
 pub(crate) use version_meta::parse_optifine_version;
 

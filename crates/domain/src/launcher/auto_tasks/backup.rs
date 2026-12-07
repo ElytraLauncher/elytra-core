@@ -31,11 +31,13 @@ fn is_excluded(name: &str) -> bool {
     name == "session.lock" || name.ends_with(".lock") || name.ends_with(".tmp")
 }
 
-/// `saves/` 下的全部世界名（排序）。
+/// `saves/` 下的全部世界名（按名称排序）；只收含 `level.dat` 的目录，排除备份/临时残目录。
 pub fn all_worlds(game_dir: &Path) -> Vec<String> {
-    let mut names: Vec<String> = dir_entries(&saves_dir(game_dir), true)
+    let saves = saves_dir(game_dir);
+    let mut names: Vec<String> = dir_entries(&saves, true)
         .into_iter()
         .map(|(name, _, _)| name)
+        .filter(|name| saves.join(name).join("level.dat").is_file())
         .collect();
     names.sort();
     names
@@ -314,8 +316,11 @@ mod tests {
     fn all_worlds_sorted() {
         let game = tmp_dir("sorted");
         for w in ["bworld", "aworld", "cworld"] {
-            fs::create_dir_all(saves_dir(&game).join(w)).unwrap();
+            let dir = saves_dir(&game).join(w);
+            fs::create_dir_all(&dir).unwrap();
+            fs::write(dir.join("level.dat"), b"x").unwrap();
         }
+        fs::create_dir_all(saves_dir(&game).join("backup-tmp")).unwrap();
         assert_eq!(all_worlds(&game), vec!["aworld", "bworld", "cworld"]);
     }
 }

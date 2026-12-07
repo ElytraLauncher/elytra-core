@@ -125,6 +125,12 @@ pub fn read(id: &str) -> Result<String, CoreError> {
 
 /// 导出 PNG 到用户选定路径（绘画器「导出」）；该路径可写任意位置，故以扩展名 `.png` 为唯一形态约束。
 pub fn export_png(path: &str, b64: &str) -> Result<(), CoreError> {
+    let bytes = decode_b64(b64)?;
+    export_png_bytes(path, &bytes)
+}
+
+/// 同 [`export_png`]，但直接接收 PNG 字节（宿主已编码好像素时避免 base64 往返）。
+pub fn export_png_bytes(path: &str, bytes: &[u8]) -> Result<(), CoreError> {
     let target = std::path::Path::new(path.trim());
     let is_png = target
         .extension()
@@ -133,8 +139,7 @@ pub fn export_png(path: &str, b64: &str) -> Result<(), CoreError> {
     if !is_png {
         bail_key!("errors.skins.needPngName", "请用 .png 作为文件名\n{path}");
     }
-    let bytes = decode_b64(b64)?;
-    ensure_png(&bytes)?;
+    ensure_png(bytes)?;
     std::fs::write(target, bytes).map_err(common_err_ctx_key!("errors.file.write", "写入文件失败"))
 }
 
@@ -373,6 +378,22 @@ mod tests {
         assert!(ensure_png(b"\x89PNG\r\n\x1a\nrest").is_ok());
         assert!(ensure_png(b"<html>").is_err());
         assert!(ensure_png(&[]).is_err());
+    }
+
+    #[test]
+    fn export_png_bytes_validates_extension_and_signature() {
+        let dir = tempfile::tempdir().unwrap();
+        let png = dir.path().join("skin.png");
+        let png_path = png.to_string_lossy().to_string();
+        export_png_bytes(&png_path, b"\x89PNG\r\n\x1a\nrest").unwrap();
+        assert_eq!(std::fs::read(&png).unwrap(), b"\x89PNG\r\n\x1a\nrest");
+
+        let jpg = dir.path().join("skin.jpg");
+        assert!(export_png_bytes(&jpg.to_string_lossy(), b"\x89PNG\r\n\x1a\n").is_err());
+        assert!(
+            export_png_bytes(&png_path, b"<html>").is_err(),
+            "非 PNG 魔数应拒绝"
+        );
     }
 
     #[test]

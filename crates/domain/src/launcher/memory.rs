@@ -31,6 +31,8 @@ pub fn gc_args(gc: &GcType) -> Vec<String> {
             "-XX:MaxGCPauseMillis=50".into(),
             "-XX:+PerfDisableSharedMem".into(),
         ],
+        GcType::Parallel => vec!["-XX:+UseParallelGC".into()],
+        GcType::Serial => vec!["-XX:+UseSerialGC".into()],
         GcType::Custom => vec![],
     }
 }
@@ -179,6 +181,18 @@ mod tests {
         }
         std::fs::write(mods.join("config.json"), b"{}").unwrap();
         d
+    }
+
+    #[test]
+    fn gc_args_support_parallel_and_serial() {
+        assert_eq!(
+            gc_args(&GcType::Parallel),
+            vec!["-XX:+UseParallelGC".to_string()]
+        );
+        assert_eq!(
+            gc_args(&GcType::Serial),
+            vec!["-XX:+UseSerialGC".to_string()]
+        );
     }
 
     #[test]

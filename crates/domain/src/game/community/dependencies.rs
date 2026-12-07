@@ -799,20 +799,28 @@ async fn fetch_platform_versions(
     }
 }
 
+/// 版本文件声明的 loader 是否适配目标实例：Quilt 可直接加载 Fabric 文件，其余精确匹配（大小写不敏感）。
+pub fn loader_accepts(target: &str, file_loader: &str) -> bool {
+    let quilt = target.eq_ignore_ascii_case("quilt");
+    file_loader.eq_ignore_ascii_case(target)
+        || (quilt && file_loader.eq_ignore_ascii_case("fabric"))
+}
+
+/// 版本文件声明的 loader 是否包含目标实例的 loader。
+pub fn version_supports_loader(version: &CommunityVersion, loader: &str) -> bool {
+    version
+        .loaders
+        .iter()
+        .any(|value| loader_accepts(loader, value))
+}
+
 /// 平台过滤之外再校验一次，确保候选只属于实例的 MC/loader 组合；Quilt 接受 Fabric 条目。
-fn version_supports(version: &CommunityVersion, mc_version: &str, loader: &str) -> bool {
+pub fn version_supports(version: &CommunityVersion, mc_version: &str, loader: &str) -> bool {
     version
         .game_versions
         .iter()
         .any(|value| value == mc_version)
         && version_supports_loader(version, loader)
-}
-
-fn version_supports_loader(version: &CommunityVersion, loader: &str) -> bool {
-    let quilt = loader.eq_ignore_ascii_case("quilt");
-    version.loaders.iter().any(|value| {
-        value.eq_ignore_ascii_case(loader) || (quilt && value.eq_ignore_ascii_case("fabric"))
-    })
 }
 
 /// 版本覆盖优先，其次精确 `version_hint`；否则 release 优先，最后取第一个。
@@ -990,7 +998,7 @@ impl InstalledFiles {
 }
 
 /// 文件名归一化：大小写、`+`/`_`/空格统一为 `-`，并合并连续分隔符；只用于跨源安装判定。
-fn normalize_mod_filename(name: &str) -> String {
+pub fn normalize_mod_filename(name: &str) -> String {
     let mut out = String::with_capacity(name.len());
     let mut prev_separator = false;
     for ch in name.chars().map(|c| c.to_ascii_lowercase()) {
@@ -1461,7 +1469,25 @@ mod real_tests {
     use std::collections::HashMap;
 
     use super::super::modrinth::modrinth_versions;
-    use super::{resolve_mod_conflicts, resolve_mod_dependencies};
+    use super::{
+        loader_accepts, normalize_mod_filename, resolve_mod_conflicts, resolve_mod_dependencies,
+    };
+
+    #[test]
+    fn loader_accepts_matches_quilt_fabric_bridge() {
+        assert!(loader_accepts("fabric", "FABRIC"));
+        assert!(loader_accepts("quilt", "fabric"));
+        assert!(!loader_accepts("fabric", "quilt"));
+        assert!(!loader_accepts("forge", "neoforge"));
+    }
+
+    #[test]
+    fn normalize_mod_filename_collapses_separators() {
+        assert_eq!(
+            normalize_mod_filename("Sodium+Extra__Fabric 1.0.jar"),
+            "sodium-extra-fabric-1.0.jar"
+        );
+    }
 
     #[tokio::test(flavor = "multi_thread")]
     #[ignore = "需要真实 Modrinth API"]

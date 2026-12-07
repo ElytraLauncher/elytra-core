@@ -19,7 +19,10 @@ pub use api::{
 };
 pub use dependencies::resolve_mod_conflicts;
 pub use dependencies::resolve_mod_dependencies;
-pub use dependencies::{ModConflictItem, ModConflictReport, ModDependencyItem, ModDependencyPlan};
+pub use dependencies::{
+    loader_accepts, normalize_mod_filename, version_supports, version_supports_loader,
+    ModConflictItem, ModConflictReport, ModDependencyItem, ModDependencyPlan,
+};
 
 // ── 跨模块复用（平台实现与 updates / modpack / loader 依赖这些名字）──
 

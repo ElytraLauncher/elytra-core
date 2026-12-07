@@ -218,14 +218,7 @@ impl DownloaderConfig {
     /// 相对路径基于 `util::default_game_dir_base()` 而非进程 cwd 解析（避免从任意目录启动时错位）；
     /// 无默认基准（macOS/Linux）时退化为配置目录（防御）。
     pub fn minecraft_dir_abs(&self) -> std::path::PathBuf {
-        let p = std::path::PathBuf::from(&self.minecraft_dir);
-        if p.is_absolute() {
-            p
-        } else {
-            util::default_game_dir_base()
-                .unwrap_or_else(util::config_dir)
-                .join(p)
-        }
+        util::resolve_game_dir(std::path::Path::new(&self.minecraft_dir))
     }
 }
 

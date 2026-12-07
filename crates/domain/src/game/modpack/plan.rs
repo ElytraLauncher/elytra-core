@@ -33,10 +33,15 @@ pub(crate) fn cache_dir() -> PathBuf {
     config_dir().join("modpacks")
 }
 
+/// 同 `cache_key` 的既有整合包目录名（多份取最新）；宿主安装后据此定位实例。
+pub fn find_pack_dir(mc: &Path, cache_key: &str) -> Option<String> {
+    find_reusable_pack_dir(mc, cache_key).map(|(dir_name, _)| dir_name)
+}
+
 /// 同 cache_key 的既有整合包目录与其身份标记；多份（用户曾选“新建实例”）取最新目录。
 fn find_reusable_pack_dir(mc: &Path, cache_key: &str) -> Option<(String, serde_json::Value)> {
     let entries = std::fs::read_dir(mc.join("versions")).ok()?;
-    let mut best: Option<(u64, String, serde_json::Value)> = None;
+    let mut best: Option<(std::time::SystemTime, String, serde_json::Value)> = None;
     for entry in entries.flatten() {
         let dir = entry.path();
         if !dir.is_dir() {
@@ -52,9 +57,8 @@ fn find_reusable_pack_dir(mc: &Path, cache_key: &str) -> Option<(String, serde_j
             continue;
         }
         let mtime = std::fs::metadata(&dir)
-            .ok()
-            .map(|meta| modified_secs(&meta))
-            .unwrap_or(0);
+            .and_then(|meta| meta.modified())
+            .unwrap_or(std::time::UNIX_EPOCH);
         if best
             .as_ref()
             .is_none_or(|(best_mtime, ..)| mtime > *best_mtime)
@@ -278,9 +282,31 @@ pub fn pack_identity(
     loader: Option<&LoaderChoice>,
     optifine: Option<&str>,
 ) -> String {
+    pack_identity_from_parts(
+        mc_version,
+        loader.map(|choice| choice.kind.name()),
+        loader.map(|choice| choice.version.as_str()),
+        optifine,
+    )
+}
+
+/// 字符串形态的 [`pack_identity`]：供宿主直接用 `resolve_version_meta` 的返回值匹配本地实例；
+/// loader 版本未知时省略尾段（`{mc}-{loader}`），不写空版本号。
+pub fn pack_identity_from_parts(
+    mc_version: &str,
+    loader: Option<&str>,
+    loader_version: Option<&str>,
+    optifine: Option<&str>,
+) -> String {
     let mc = mc_version.trim();
-    if let Some(loader) = loader {
-        return format!("{mc}-{}-{}", loader.kind.name(), loader.version.trim());
+    if let Some(loader) = loader.filter(|value| !value.trim().is_empty()) {
+        return match loader_version
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+        {
+            Some(version) => format!("{mc}-{loader}-{version}"),
+            None => format!("{mc}-{loader}"),
+        };
     }
     if let Some(optifine) = optifine.filter(|value| !value.trim().is_empty()) {
         return format!("{mc}-optifine-{}", optifine.trim());
@@ -857,6 +883,27 @@ mod tests {
             preferred_local_dir_name(&online, &empty, "", None, None),
             None,
             "在线包保持 包名-mc 命名"
+        );
+    }
+
+    #[test]
+    fn pack_identity_from_parts_handles_missing_loader_version() {
+        assert_eq!(
+            pack_identity_from_parts("1.21.1", Some("fabric"), Some("0.16.9"), None),
+            "1.21.1-fabric-0.16.9"
+        );
+        assert_eq!(
+            pack_identity_from_parts("1.21.1", Some("fabric"), None, None),
+            "1.21.1-fabric",
+            "未知 loader 版本时省略尾段"
+        );
+        assert_eq!(
+            pack_identity_from_parts("1.21.1", None, None, Some("HD_U_I6")),
+            "1.21.1-optifine-HD_U_I6"
+        );
+        assert_eq!(
+            pack_identity_from_parts("1.21.1", None, None, None),
+            "1.21.1"
         );
     }
 }

@@ -10,6 +10,8 @@ pub enum GcType {
     StandardG1Gc,
     #[default]
     TunedG1Gc,
+    Parallel,
+    Serial,
     Custom,
 }
 

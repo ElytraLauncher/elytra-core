@@ -115,14 +115,53 @@ pub async fn delete_resource_file(
         .map_err(common_err_ctx_key!("errors.file.delete", "删除失败"))
 }
 
+/// 删除资源目录下单个条目：启用/禁用的文件与文件夹形式的资源包均支持。
+/// 文件名仍按 UI 展示名传入（禁用项磁盘名为 `{file_name}.disabled`）；kind 白名单与穿越校验同 [`delete_resource_file`]。
+pub async fn delete_resource_entry(
+    version_dir: &Path,
+    kind: &str,
+    file_name: &str,
+) -> Result<(), CoreError> {
+    if !matches!(kind, "resourcepacks" | "datapacks" | "shaderpacks") {
+        return Err(err_keyed!(
+            "errors.updates.unknownResourceKind",
+            "未知资源类型"
+        ));
+    }
+    if !is_simple_name(file_name) {
+        return Err(err_keyed!("errors.updates.badFileName", "非法文件名"));
+    }
+    let dir = version_dir.join(kind);
+    let path = dir.join(file_name);
+    let target = if path.exists() {
+        path
+    } else {
+        let disabled = dir.join(format!("{file_name}.disabled"));
+        if !disabled.exists() {
+            bail_key!("errors.updates.fileMissing", "文件不存在\n{file_name}");
+        }
+        disabled
+    };
+    let removed = if target.is_dir() {
+        tokio::fs::remove_dir_all(&target).await
+    } else {
+        tokio::fs::remove_file(&target).await
+    };
+    removed.map_err(common_err_ctx_key!("errors.file.delete", "删除失败"))
+}
+
 /// 切换 mod 启用/禁用：`name.jar` → `name.jar.disabled`（扫描按扩展名自动隐藏），反向即启用。
 /// 仅接受纯文件名（防穿越），不存在报错；返回 true=已禁用，false=已启用。
+/// 扩展名大小写不敏感（`FOO.JAR` 与 `foo.jar` 同规则）。
 pub fn toggle_mod_file(mods_dir: &Path, file_name: &str) -> Result<bool, CoreError> {
     if !is_simple_name(file_name) {
         return Err(err_keyed!("errors.updates.badFileName", "非法文件名"));
     }
+    let is_jar = file_name
+        .rsplit_once('.')
+        .is_some_and(|(_, ext)| ext.eq_ignore_ascii_case("jar"));
     let path = mods_dir.join(file_name);
-    if path.exists() && file_name.ends_with(".jar") {
+    if path.exists() && is_jar {
         let disabled = mods_dir.join(format!("{file_name}.disabled"));
         std::fs::rename(&path, &disabled).map_err(common_err_ctx_key!(
             "errors.updates.disableFailed",
@@ -276,6 +315,60 @@ mod tests {
         assert!(
             toggle_mod_file(dir.path(), "../b.jar").is_err(),
             "穿越路径拒绝"
+        );
+    }
+
+    #[test]
+    fn toggle_mod_file_accepts_uppercase_jar_extension() {
+        let dir = tempfile::tempdir().unwrap();
+        let jar = dir.path().join("UPPER.JAR");
+        std::fs::write(&jar, b"x").unwrap();
+
+        assert!(toggle_mod_file(dir.path(), "UPPER.JAR").unwrap());
+        assert!(
+            dir.path().join("UPPER.JAR.disabled").exists(),
+            "大写扩展名也应能禁用"
+        );
+        assert!(
+            !toggle_mod_file(dir.path(), "UPPER.JAR").unwrap(),
+            "大写扩展名也应能重新启用"
+        );
+        assert!(jar.exists());
+    }
+
+    #[tokio::test]
+    async fn delete_resource_entry_handles_disabled_and_directory() {
+        let dir = tempfile::tempdir().unwrap();
+        let kind = "resourcepacks";
+        let rp = dir.path().join(kind);
+        std::fs::create_dir_all(&rp).unwrap();
+        std::fs::write(rp.join("pack.zip.disabled"), b"x").unwrap();
+        std::fs::create_dir_all(rp.join("FolderPack")).unwrap();
+
+        delete_resource_entry(dir.path(), kind, "pack.zip")
+            .await
+            .unwrap();
+        assert!(
+            !rp.join("pack.zip.disabled").exists(),
+            "禁用文件应按展示名删除"
+        );
+
+        delete_resource_entry(dir.path(), kind, "FolderPack")
+            .await
+            .unwrap();
+        assert!(!rp.join("FolderPack").exists(), "文件夹资源包应递归删除");
+
+        assert!(
+            delete_resource_entry(dir.path(), kind, "pack.zip")
+                .await
+                .is_err(),
+            "两种形态都不存在时应报错"
+        );
+        assert!(
+            delete_resource_entry(dir.path(), "mods", "pack.zip")
+                .await
+                .is_err(),
+            "未知资源类型应拒绝"
         );
     }
 

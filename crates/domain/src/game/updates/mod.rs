@@ -14,8 +14,10 @@ pub use identify::{
     identify_one_file, list_dir_detailed, list_mods_detailed, ModFileDetail, ModListResult,
     ResourceListResult,
 };
-pub use scan::{scan_dir_files, scan_mod_files, LocalModFile, ScanFilter};
+pub use scan::{
+    scan_dir_files, scan_mod_files, scan_resource_entries, LocalModFile, ResourceEntry, ScanFilter,
+};
 pub use update::{
-    check_updates, delete_mod_file, delete_resource_file, toggle_mod_file, update_mod_file,
-    ModUpdate,
+    check_updates, delete_mod_file, delete_resource_entry, delete_resource_file, toggle_mod_file,
+    update_mod_file, ModUpdate,
 };

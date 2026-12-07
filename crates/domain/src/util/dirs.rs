@@ -238,6 +238,17 @@ pub fn default_game_dir_base() -> Option<PathBuf> {
     None
 }
 
+/// 游戏目录绝对化：绝对路径原样返回；相对路径按平台默认基准（无则配置目录）解析，
+/// 避免宿主按进程 cwd 扫描而领域层按配置目录落盘。
+pub fn resolve_game_dir(path: &Path) -> PathBuf {
+    if path.is_absolute() {
+        return path.to_path_buf();
+    }
+    default_game_dir_base()
+        .unwrap_or_else(config_dir)
+        .join(path)
+}
+
 /// exe 是否位于常见的只读安装位置（Windows 的 Program Files）。
 #[cfg(target_os = "windows")]
 fn exe_dir_is_readonly() -> bool {
