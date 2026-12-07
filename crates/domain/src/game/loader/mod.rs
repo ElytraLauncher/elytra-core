@@ -31,7 +31,7 @@ mod matrix {
     //! universal、legacy maven、processors+maven、纯 processors）。
     //! 运行：`JAVA_HOME=<jdk> cargo test --lib -- --ignored --test-threads=1 matrix --nocapture`
     //!
-    //! 报告：`src-tauri/target/e2e-loader/<case>.json` + 合并表 `report.md`。
+    //! 报告：`crates/domain/target/e2e-loader/<case>.json` + 合并表 `report.md`。
 
     use crate::error::CoreError;
     use std::path::{Path, PathBuf};

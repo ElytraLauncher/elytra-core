@@ -18,7 +18,7 @@ pub mod task;
 pub mod tooldl;
 pub mod update;
 
-/// 导出全部登记类型到 `TS_RS_EXPORT_DIR`（见 `src-tauri/.cargo/config.toml`）。
+/// 导出全部登记类型到 `TS_RS_EXPORT_DIR`（Elytra app 构建时由其 `src-tauri/.cargo/config.toml` 覆盖）。
 pub fn export_all() {
     auth::export();
     config::export();

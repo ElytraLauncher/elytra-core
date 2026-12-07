@@ -1,7 +1,7 @@
 //! machine_id：跨会话稳定的设备唯一标识（协议 c:player_ping / c:player_profiles_list 用）。
 //!
 //! 实现为首次生成后持久化的 16 字节随机 hex（满足"对同一设备稳定"，规避跨平台硬件指纹复杂度）；
-//! 存于 exe 旁 `Elytra/machine-id`。崩溃/重启/重装保留 → 不变；删除文件 → 重新生成（视为新设备，协议允许）。
+//! 存于配置目录的 `machine-id`。崩溃/重启/重装保留 → 不变；删除文件 → 重新生成（视为新设备，协议允许）。
 
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::PathBuf;
@@ -10,7 +10,7 @@ use getrandom::getrandom;
 
 use elytra_domain::util::config_dir;
 
-/// machine-id 文件名（exe 旁 Elytra 配置目录下）。
+/// machine-id 文件名（配置目录下）。
 const MACHINE_ID_FILE: &str = "machine-id";
 
 pub fn get_machine_id() -> String {

@@ -11,7 +11,7 @@ use crate::downloader;
 use crate::persist;
 use crate::util::config_dir;
 
-/// authlib-injector jar 文件名（数据目录 = exe 旁 Elytra/）。
+/// authlib-injector jar 文件名（存放于配置目录）。
 pub const AUTHLIB_JAR: &str = "authlib-injector.jar";
 
 /// Ely.by 用非标准 Yggdrasil 路径且注入需别名 `ely.by`（authlib-injector 内置适配）。
@@ -513,7 +513,7 @@ pub async fn server_name(api_url: &str) -> Option<String> {
     json["meta"]["serverName"].as_str().map(str::to_string)
 }
 
-/// 确保 authlib-injector.jar 存在（数据目录）；缺失时从官方/BMCLAPI 镜像拉取 latest.json
+/// 确保 authlib-injector.jar 存在（配置目录）；缺失时从官方/BMCLAPI 镜像拉取 latest.json
 /// （download_url + sha256 校验）。返回 jar 绝对路径。
 pub async fn ensure_jar() -> Result<std::path::PathBuf, CoreError> {
     let path = config_dir().join(AUTHLIB_JAR);

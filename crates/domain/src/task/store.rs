@@ -1,6 +1,6 @@
 //! ── 安装任务持久化：任务快照 SQLite 存储，崩溃/重启不丢任务 ──
 //! "恢复" = 用快照 JobSpec 重跑（下载任务天然幂等：文件级 sha1 + 已存在跳过 + 残缺目录复用）；生命周期：spawn 写 running → 终态经 TaskManager::fail/cancel 收口 → 崩溃残留 running → 首次访问数据库时标 interrupted。
-//! 库文件：`config_dir()/tasks.db`（Win/Linux exe 旁 `Elytra/`，macOS `~/Library/Application Support/Elytra/`）。
+//! 库文件：`config_dir()/tasks.db`（生产环境为平台用户数据目录：Windows `%APPDATA%\Elytra`、macOS `~/Library/Application Support/Elytra`、Linux `$XDG_DATA_HOME/Elytra`；dev/test 为 exe 旁 `Elytra/`）。
 
 use crate::error::CoreError;
 use std::sync::{LazyLock, Once};

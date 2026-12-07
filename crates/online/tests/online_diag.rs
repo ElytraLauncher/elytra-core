@@ -2,7 +2,7 @@
 //! 数据面连接 host，走真实生产代码 `EasyTierSession::start`（与 UI 联机同一路径）。
 //! 已知坑（session.rs 文档同款）：bind_device=false（缺则 Windows 10049 连不上）；
 //! kcp feature + enable_kcp_proxy（缺则数据面回退 smoltcp，MC 登录配置同步的 registry 大数据中断）。
-//! 运行：cd src-tauri && cargo test --test online_diag -- --nocapture --test-threads=1
+//! 运行：cargo test -p elytra-online --test online_diag -- --nocapture --test-threads=1
 
 use std::io::{Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpListener};

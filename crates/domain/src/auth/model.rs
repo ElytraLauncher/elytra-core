@@ -4,7 +4,7 @@ use crate::persist;
 use serde::{Deserialize, Serialize};
 
 /// Microsoft 正版账号（含长期 refresh_token 与短期 Minecraft access_token）。
-/// 经 persist::secrets 存到 `Elytra/secrets.bin`（Windows DPAPI，绑定当前用户账户），不进 Settings.toml 明文。
+/// 经 persist::secrets 存到配置目录的 `secrets.bin`（Windows DPAPI；Linux/macOS 钥匙串主密钥 ChaCha20），不进 Settings.toml 明文。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MsAccount {
     /// Minecraft profile uuid（无连字符）
