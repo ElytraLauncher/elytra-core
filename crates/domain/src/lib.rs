@@ -10,6 +10,7 @@ pub mod constants;
 pub mod downloader;
 pub mod events;
 pub mod game;
+pub mod i18n;
 pub mod jdk;
 pub mod launcher;
 pub mod logging;
