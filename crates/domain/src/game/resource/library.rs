@@ -17,10 +17,7 @@ fn should_download(lib: &Library) -> bool {
         }
     }
     // 新式 natives 按库名后缀过滤非本平台架构变体；旧式/普通库无需额外判定
-    if lib.natives_kind() == Some(NativesKind::Modern) && !modern_native_matches(&lib.name) {
-        return false;
-    }
-    true
+    lib.natives_kind() != Some(NativesKind::Modern) || modern_native_matches(&lib.name)
 }
 
 /// 统计仍需下载的库数（过滤 + 存在性 + sha1 校验）。
@@ -36,10 +33,7 @@ pub fn count_pending(libraries: &[Library], lib_dir: &Path) -> usize {
             };
             let dest = lib_dir.join(&artifact.path);
             // URL 为空的库（安装器 client.lzma 提供）无法下载，但必须存在且 sha1 匹配——缺失应提示重装
-            if dest.exists() && file_sha1_matches(&dest, &artifact.sha1) {
-                return false;
-            }
-            true
+            !(dest.exists() && file_sha1_matches(&dest, &artifact.sha1))
         })
         .count()
 }

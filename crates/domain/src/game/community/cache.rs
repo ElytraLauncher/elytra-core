@@ -95,143 +95,6 @@ fn put_version_at(
     );
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn version(id: &str) -> CommunityVersion {
-        CommunityVersion {
-            version_id: id.into(),
-            version_number: id.into(),
-            game_versions: vec!["1.20.1".into()],
-            game_version_range: Some("1.20.1".into()),
-            loaders: vec!["fabric".into()],
-            filename: format!("{id}.jar"),
-            download_url: String::new(),
-            file_size: 0,
-            sha1: None,
-            date_published: String::new(),
-            downloads: 0,
-            version_type: "release".into(),
-            dependencies: Vec::new(),
-        }
-    }
-
-    fn detail(id: &str) -> CommunityDependencyItem {
-        CommunityDependencyItem {
-            id: id.into(),
-            title: format!("title-{id}"),
-            description: String::new(),
-            icon_url: None,
-            loaders: Vec::new(),
-            translated: None,
-        }
-    }
-
-    #[test]
-    fn search_cache_keys_are_filter_specific() {
-        let source = format!("search-{}", std::process::id());
-        let page = CommunitySearchPage {
-            items: Vec::new(),
-            total: 7,
-        };
-        let q = SearchQuery {
-            query: "jei".into(),
-            game_version: Some("1.21.1".into()),
-            loader: Some("fabric".into()),
-            category: None,
-            tag: None,
-            sort: None,
-            offset: 0,
-            page_size: 30,
-        };
-        put_search(&source, &q, &page);
-        assert_eq!(get_search(&source, &q).expect("命中缓存").total, 7);
-        let other_version = SearchQuery {
-            game_version: Some("1.20.1".into()),
-            ..q.clone()
-        };
-        assert!(get_search(&source, &other_version).is_none());
-        let other_tag = SearchQuery {
-            tag: Some("412/technology".into()),
-            ..q.clone()
-        };
-        assert!(
-            get_search(&source, &other_tag).is_none(),
-            "内容分类必须参与缓存键"
-        );
-        let other_sort = SearchQuery {
-            sort: Some("downloads".into()),
-            ..q.clone()
-        };
-        assert!(
-            get_search(&source, &other_sort).is_none(),
-            "排序口径必须参与缓存键"
-        );
-        let other_offset = SearchQuery {
-            offset: 30,
-            ..q.clone()
-        };
-        assert!(get_search(&source, &other_offset).is_none());
-    }
-
-    #[test]
-    fn raw_cache_roundtrips() {
-        let source = format!("raw-{}", std::process::id());
-        let value = serde_json::json!({"id": "abc", "title": "JEI"});
-        put_raw(&source, "abc", &value);
-        assert_eq!(get_raw(&source, "abc"), Some(value));
-        assert!(get_raw(&source, "missing").is_none());
-    }
-
-    #[test]
-    fn detail_cache_keeps_requested_order() {
-        let source = format!("detail-{}", std::process::id());
-        put_details(&source, &[detail("a"), detail("b")]);
-        let ids = vec!["b".to_string(), "c".to_string()];
-        let (cached, missing) = get_details(&source, &ids);
-        assert_eq!(
-            cached.iter().map(|i| i.id.as_str()).collect::<Vec<_>>(),
-            ["b"]
-        );
-        assert_eq!(missing, ["c"]);
-        let merged = merge_details(&ids, cached, vec![detail("c"), detail("a")]);
-        assert_eq!(
-            merged.iter().map(|i| i.id.as_str()).collect::<Vec<_>>(),
-            ["b", "c"]
-        );
-    }
-
-    #[test]
-    fn expired_entry_is_dropped() {
-        let source = format!("expired-{}", std::process::id());
-        let old = Instant::now() - TTL - Duration::from_secs(1);
-        put_version_at(&source, "a", None, None, &[version("a1")], old);
-        assert!(get_version(&source, "a", None, None).is_none());
-    }
-
-    #[test]
-    fn version_cache_roundtrips_and_evicts_oldest() {
-        let source = format!("test-{}", std::process::id());
-        put_version(
-            &source,
-            "a",
-            Some("1.20.1"),
-            Some("fabric"),
-            &[version("a1")],
-        );
-        let hit = get_version(&source, "a", Some("1.20.1"), Some("fabric")).expect("cache hit");
-        assert_eq!(hit[0].version_id, "a1");
-        assert!(get_version(&source, "a", Some("1.21.1"), Some("fabric")).is_none());
-
-        for i in 0..MAX_ENTRIES {
-            put_version(&source, &format!("p{i}"), None, None, &[]);
-        }
-        // 第一批写入的 a 应被容量淘汰；仍能接受当前条目。
-        assert!(get_version(&source, "a", Some("1.20.1"), Some("fabric")).is_none());
-    }
-}
-
 type DetailKey = (String, String);
 type DetailEntry = (Instant, CommunityDependencyItem);
 
@@ -386,4 +249,141 @@ pub(crate) fn put_raw(source: &str, id: &str, value: &serde_json::Value) {
         (source.to_string(), id.to_string()),
         (Instant::now(), value.clone()),
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn version(id: &str) -> CommunityVersion {
+        CommunityVersion {
+            version_id: id.into(),
+            version_number: id.into(),
+            game_versions: vec!["1.20.1".into()],
+            game_version_range: Some("1.20.1".into()),
+            loaders: vec!["fabric".into()],
+            filename: format!("{id}.jar"),
+            download_url: String::new(),
+            file_size: 0,
+            sha1: None,
+            date_published: String::new(),
+            downloads: 0,
+            version_type: "release".into(),
+            dependencies: Vec::new(),
+        }
+    }
+
+    fn detail(id: &str) -> CommunityDependencyItem {
+        CommunityDependencyItem {
+            id: id.into(),
+            title: format!("title-{id}"),
+            description: String::new(),
+            icon_url: None,
+            loaders: Vec::new(),
+            translated: None,
+        }
+    }
+
+    #[test]
+    fn search_cache_keys_are_filter_specific() {
+        let source = format!("search-{}", std::process::id());
+        let page = CommunitySearchPage {
+            items: Vec::new(),
+            total: 7,
+        };
+        let q = SearchQuery {
+            query: "jei".into(),
+            game_version: Some("1.21.1".into()),
+            loader: Some("fabric".into()),
+            category: None,
+            tag: None,
+            sort: None,
+            offset: 0,
+            page_size: 30,
+        };
+        put_search(&source, &q, &page);
+        assert_eq!(get_search(&source, &q).expect("命中缓存").total, 7);
+        let other_version = SearchQuery {
+            game_version: Some("1.20.1".into()),
+            ..q.clone()
+        };
+        assert!(get_search(&source, &other_version).is_none());
+        let other_tag = SearchQuery {
+            tag: Some("412/technology".into()),
+            ..q.clone()
+        };
+        assert!(
+            get_search(&source, &other_tag).is_none(),
+            "内容分类必须参与缓存键"
+        );
+        let other_sort = SearchQuery {
+            sort: Some("downloads".into()),
+            ..q.clone()
+        };
+        assert!(
+            get_search(&source, &other_sort).is_none(),
+            "排序口径必须参与缓存键"
+        );
+        let other_offset = SearchQuery {
+            offset: 30,
+            ..q.clone()
+        };
+        assert!(get_search(&source, &other_offset).is_none());
+    }
+
+    #[test]
+    fn raw_cache_roundtrips() {
+        let source = format!("raw-{}", std::process::id());
+        let value = serde_json::json!({"id": "abc", "title": "JEI"});
+        put_raw(&source, "abc", &value);
+        assert_eq!(get_raw(&source, "abc"), Some(value));
+        assert!(get_raw(&source, "missing").is_none());
+    }
+
+    #[test]
+    fn detail_cache_keeps_requested_order() {
+        let source = format!("detail-{}", std::process::id());
+        put_details(&source, &[detail("a"), detail("b")]);
+        let ids = vec!["b".to_string(), "c".to_string()];
+        let (cached, missing) = get_details(&source, &ids);
+        assert_eq!(
+            cached.iter().map(|i| i.id.as_str()).collect::<Vec<_>>(),
+            ["b"]
+        );
+        assert_eq!(missing, ["c"]);
+        let merged = merge_details(&ids, cached, vec![detail("c"), detail("a")]);
+        assert_eq!(
+            merged.iter().map(|i| i.id.as_str()).collect::<Vec<_>>(),
+            ["b", "c"]
+        );
+    }
+
+    #[test]
+    fn expired_entry_is_dropped() {
+        let source = format!("expired-{}", std::process::id());
+        let old = Instant::now() - TTL - Duration::from_secs(1);
+        put_version_at(&source, "a", None, None, &[version("a1")], old);
+        assert!(get_version(&source, "a", None, None).is_none());
+    }
+
+    #[test]
+    fn version_cache_roundtrips_and_evicts_oldest() {
+        let source = format!("test-{}", std::process::id());
+        put_version(
+            &source,
+            "a",
+            Some("1.20.1"),
+            Some("fabric"),
+            &[version("a1")],
+        );
+        let hit = get_version(&source, "a", Some("1.20.1"), Some("fabric")).expect("cache hit");
+        assert_eq!(hit[0].version_id, "a1");
+        assert!(get_version(&source, "a", Some("1.21.1"), Some("fabric")).is_none());
+
+        for i in 0..MAX_ENTRIES {
+            put_version(&source, &format!("p{i}"), None, None, &[]);
+        }
+        // 第一批写入的 a 应被容量淘汰；仍能接受当前条目。
+        assert!(get_version(&source, "a", Some("1.20.1"), Some("fabric")).is_none());
+    }
 }

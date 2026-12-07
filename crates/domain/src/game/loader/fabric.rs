@@ -193,7 +193,7 @@ mod tests {
     /// 多源回退必须使用每个源自己的 profile 模板：官方与镜像得到同一 URL 时镜像从未被请求，官方不可达即安装失败。
     #[test]
     fn fabric_profile_candidates_include_mirror() {
-        let sources = vec![endpoints::official_source(), endpoints::mirror_source()];
+        let sources = [endpoints::official_source(), endpoints::mirror_source()];
         let refs: Vec<&DownloadSource> = sources.iter().collect();
         let urls: Vec<String> = profile_candidates(ProfileKind::Fabric, &refs, "1.20.1", "0.15.0")
             .into_iter()
@@ -216,7 +216,7 @@ mod tests {
     /// Quilt 两源模板相同（无 BMCLAPI 镜像）→ 去重只请求一次，避免对同一 URL 白等一轮。
     #[test]
     fn quilt_profile_candidates_dedupe_same_template() {
-        let sources = vec![endpoints::official_source(), endpoints::mirror_source()];
+        let sources = [endpoints::official_source(), endpoints::mirror_source()];
         let refs: Vec<&DownloadSource> = sources.iter().collect();
         let urls = profile_candidates(ProfileKind::Quilt, &refs, "1.20.1", "0.20.0");
         assert_eq!(urls.len(), 1, "同模板应去重: {:?}", urls);

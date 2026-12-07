@@ -17,7 +17,7 @@ use elytra_domain::tooldl::{self, ToolDlSnapshot, ToolDlStatus};
 
 /// 测试串行闸：`tooldl` 的注册表 / 并发上限 / 槽位计数都是进程级全局，用例之间必须互斥
 /// （否则 clear_finished 会清掉别人的任务）。
-static TEST_LOCK: Mutex<()> = Mutex::new(());
+static TEST_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 /// 事件出口：记录 payload 供断言（不触达任何 IPC）。
 #[derive(Default)]
@@ -188,7 +188,7 @@ async fn wait_for(id: &str, timeout: Duration, pred: impl Fn(&ToolDlSnapshot) ->
 /// 完整链路：入队 → 分段下载 → 完成态 + 内容一致 + 进度事件齐备。
 #[tokio::test(flavor = "multi_thread")]
 async fn enqueue_segmented_download_completes_with_progress_events() {
-    let _guard = TEST_LOCK.lock();
+    let _guard = TEST_LOCK.lock().await;
     let body = sample_bytes(8 * 1024 * 1024);
     let (url, hits) = serve(body.clone(), true, None).await;
     let dir = temp_dir("ok");
@@ -249,7 +249,7 @@ async fn enqueue_segmented_download_completes_with_progress_events() {
 /// 暂停保留断点，继续后从断点续传并最终内容完整。
 #[tokio::test(flavor = "multi_thread")]
 async fn pause_keeps_partial_then_resume_finishes() {
-    let _guard = TEST_LOCK.lock();
+    let _guard = TEST_LOCK.lock().await;
     let body = sample_bytes(8 * 1024 * 1024);
     let (url, _) = serve(
         body.clone(),
@@ -323,7 +323,7 @@ async fn pause_keeps_partial_then_resume_finishes() {
 /// 取消清理半成品与中间产物，不留残留。
 #[tokio::test(flavor = "multi_thread")]
 async fn cancel_cleans_partial_files() {
-    let _guard = TEST_LOCK.lock();
+    let _guard = TEST_LOCK.lock().await;
     let body = sample_bytes(8 * 1024 * 1024);
     let (url, _) = serve(body, true, Some((32 * 1024, Duration::from_millis(20)))).await;
     let dir = temp_dir("cancel");
@@ -369,7 +369,7 @@ async fn cancel_cleans_partial_files() {
 /// 服务端不支持 Range：整条链路回退单连接，内容仍完整。
 #[tokio::test(flavor = "multi_thread")]
 async fn falls_back_to_single_connection() {
-    let _guard = TEST_LOCK.lock();
+    let _guard = TEST_LOCK.lock().await;
     let body = sample_bytes(256 * 1024);
     let (url, _) = serve(body.clone(), false, None).await;
     let dir = temp_dir("fallback");
@@ -400,7 +400,7 @@ async fn falls_back_to_single_connection() {
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "真实网络：cargo test --test tool_download -- --ignored --nocapture"]
 async fn real_network_segmented_download() {
-    let _guard = TEST_LOCK.lock();
+    let _guard = TEST_LOCK.lock().await;
     // OVH 公共测速文件（长期在线、支持 Range）
     let url = "https://proof.ovh.net/files/10Mb.dat".to_string();
     let dir = temp_dir("real");
@@ -437,7 +437,7 @@ async fn real_network_segmented_download() {
 /// 导致下载中一直显示「单连接」，完成才跳成「8 线程分段」。
 #[tokio::test(flavor = "multi_thread")]
 async fn segment_plan_visible_while_downloading() {
-    let _guard = TEST_LOCK.lock();
+    let _guard = TEST_LOCK.lock().await;
     let body = sample_bytes(8 * 1024 * 1024);
     let (url, _) = serve(body, true, Some((32 * 1024, Duration::from_millis(20)))).await;
     let dir = temp_dir("plan");

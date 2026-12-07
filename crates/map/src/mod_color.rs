@@ -622,6 +622,8 @@ mod tests {
     use zip::write::SimpleFileOptions;
 
     /// 手工构造 16×16 纯色 RGBA PNG（zlib deflate 硬编码 chunk）。
+    // PNG filter byte 与行数据交错，不能批量填充，clippy 的 same_item_push 建议在此不适用。
+    #[allow(clippy::same_item_push)]
     fn solid_png(r: u8, g: u8, b: u8, a: u8) -> Vec<u8> {
         use flate2::write::ZlibEncoder;
         use flate2::Compression;

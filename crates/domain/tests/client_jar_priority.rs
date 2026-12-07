@@ -162,10 +162,12 @@ async fn stage_c_waits_for_client_jar_before_assets() {
 
     let previous_config = persist::downloader_config();
     let game_dir = tempfile::tempdir().unwrap();
-    let mut config = DownloaderConfig::default();
-    config.minecraft_dir = game_dir.path().display().to_string();
-    config.network_mode = NetworkMode::Direct;
-    config.concurrency = 4;
+    let config = DownloaderConfig {
+        minecraft_dir: game_dir.path().display().to_string(),
+        network_mode: NetworkMode::Direct,
+        concurrency: 4,
+        ..Default::default()
+    };
     persist::save_downloader_config(&config).unwrap();
 
     let sink: Arc<dyn EventSink> = Arc::new(RecordingSink::default());
