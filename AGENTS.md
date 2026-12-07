@@ -14,7 +14,7 @@ Elytra Core provides Minecraft launcher domain logic: version download/assembly,
 | `elytra-online` (`crates/online`) | EasyTier co-op, room codes, Scaffolding protocol | domain |
 | `elytra-dto` (`crates/dto`) | Frontend contract mirror; sole `ts-rs` consumer | all four |
 
-Workspace facts: edition 2021, version `0.2.4`, `GPL-3.0-only`, `publish = false`, resolver 2. `elytra-dto` is intentionally **excluded from `default-members`** (`Cargo.toml`), so use `--workspace` when working across crates.
+Workspace facts: edition 2021, version `0.2.5`, `GPL-3.0-only`, `publish = false`, resolver 2. `elytra-dto` is intentionally **excluded from `default-members`** (`Cargo.toml`), so use `--workspace` when working across crates.
 
 ## Architecture & Data Flow
 
