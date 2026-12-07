@@ -33,7 +33,8 @@ elytra_domain::util::set_handle(tokio::runtime::Handle::current());
 
 ## 构建
 
-- 完整 workspace：Rust 1.99 + protoc + 7z + libclang；Windows seedmap 另需 clang-cl。
+- 工具链：Rust ≥1.99（MSRV 见 `Cargo.toml` 的 `rust-version`）；`mise install` 安装 protoc 36。
+- 完整 workspace：protoc + 7z + libclang；Windows seedmap 另需 clang-cl。
 - 仅 core：`cargo build -p elytra-domain`，不需要上述系统工具。
 - 测试：`cargo test --workspace -- --test-threads=1`。
 - 前端类型：在 Elytra app 的 `src-tauri` 下 `cargo run --bin gen_ts --features gen-ts`，由 `elytra-dto` 导出。

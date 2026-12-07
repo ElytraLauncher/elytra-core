@@ -18,13 +18,16 @@ jobs:
     name: Rust（Linux fmt/clippy/test）
     runs-on: ubuntu-22.04
     timeout-minutes: 60
-    env:
-      MISE_RUSTUP_HOME: /home/runner/.local/share/mise/rustup
     steps:
       - uses: actions/checkout@v5
+      # clippy 固定为当前最新稳定版，避免 lint 随 runner 漂移；升级时同步改此值。
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.100.1
+          components: rustfmt, clippy
       - uses: jdx/mise-action@v5
         with:
-          install_args: "rust protoc"
+          install_args: "protoc"
       - name: 系统依赖（EasyTier / cubiomes）
         run: |
           sudo apt-get update
@@ -49,12 +52,15 @@ jobs:
     timeout-minutes: 60
     env:
       LIBCLANG_PATH: C:\Program Files\LLVM\bin
-      MISE_RUSTUP_HOME: C:\Users\runneradmin\AppData\Local\mise\rustup
     steps:
       - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.100.1
+          components: clippy
       - uses: jdx/mise-action@v5
         with:
-          install_args: "rust protoc"
+          install_args: "protoc"
       - name: 确保 7-Zip 可用（EasyTier 构建依赖）
         shell: bash
         run: |
@@ -75,3 +81,26 @@ jobs:
         run: cargo test -p elytra-dto --test shape
       - name: 工具箱下载器集成
         run: cargo test -p elytra-domain --test tool_download
+
+  msrv:
+    name: Rust（MSRV 1.99.0 check）
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      # MSRV 独立固定，与 clippy 解耦；升级 clippy 不影响最低版本。
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.99.0
+      - uses: jdx/mise-action@v5
+        with:
+          install_args: "protoc"
+      - name: 系统依赖（EasyTier / cubiomes）
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libclang-dev p7zip-full
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: .
+      - name: cargo check（MSRV）
+        run: cargo check --workspace
