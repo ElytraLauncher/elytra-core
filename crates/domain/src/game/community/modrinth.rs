@@ -369,6 +369,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "真实网络：Modrinth 搜索 API"]
     async fn search_modrinth_works() {
         let q = sq("jei", Some("1.21.1"), Some("fabric"), None, None);
         let page = search_modrinth(&q, "jei").await;
@@ -384,6 +385,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "真实网络：Modrinth 搜索 API"]
     async fn modrinth_empty_query_returns_popular() {
         let q = sq("", None, None, None, None);
         let page = search_modrinth(&q, "").await.unwrap();
@@ -400,6 +402,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "真实网络：Modrinth 搜索 API"]
     async fn modrinth_category_filter_works() {
         let q = sq("", None, None, None, Some("6814/optimization"));
         let page = search_modrinth(&q, "").await.unwrap();
@@ -407,6 +410,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "真实网络：Modrinth 搜索 API"]
     async fn modrinth_skips_curseforge_only_tag() {
         let q = sq("", None, None, None, Some("407/"));
         let page = search_modrinth(&q, "").await.unwrap();
@@ -415,6 +419,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "真实网络：Modrinth 搜索 API"]
     async fn modrinth_modpack_category_filter_works() {
         let q = sq("", None, None, Some("modpack"), Some("4472/technology"));
         let page = search_modrinth(&q, "").await.unwrap();
@@ -422,6 +427,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "真实网络：Modrinth 搜索 API"]
     async fn modrinth_extra_type_category_filters_work() {
         for (category, tag) in [
             ("resourcepack", "403/vanilla-like"),
@@ -435,6 +441,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "真实网络：Modrinth 搜索 API"]
     async fn modrinth_sort_params_work() {
         for sort in ["downloads", "updated"] {
             let q = sq("sodium", None, None, None, None).with_sort(Some(sort));
@@ -462,6 +469,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "真实网络：Modrinth 搜索 API"]
     async fn modrinth_mod_search_requires_mod_loader() {
         let q = sq("veinmine", None, None, None, None);
         let page = search_modrinth(&q, "veinmine").await.unwrap();
