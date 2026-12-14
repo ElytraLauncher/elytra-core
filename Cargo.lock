@@ -1638,9 +1638,6 @@ name = "elytra-dto"
 version = "0.2.7"
 dependencies = [
  "elytra-domain",
- "elytra-map",
- "elytra-online",
- "elytra-seedmap",
  "serde",
  "serde_json",
  "ts-rs",

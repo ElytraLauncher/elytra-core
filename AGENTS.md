@@ -12,7 +12,7 @@ Elytra Core provides Minecraft launcher domain logic: version download/assembly,
 | `elytra-map` (`crates/map`) | Read-only region parsing and map tile rendering | domain |
 | `elytra-seedmap` (`crates/seedmap`) | cubiomes-backed seed/biome/structure preview | domain, map |
 | `elytra-online` (`crates/online`) | EasyTier co-op, room codes, Scaffolding protocol | domain |
-| `elytra-dto` (`crates/dto`) | Frontend contract mirror; sole `ts-rs` consumer | all four |
+| `elytra-dto` (`crates/dto`) | Frontend contract mirror; sole `ts-rs` consumer | domain (dev) |
 
 Workspace facts: edition 2021, version `0.2.5`, `GPL-3.0-only`, `publish = false`, resolver 2. `elytra-dto` is intentionally **excluded from `default-members`** (`Cargo.toml`), so use `--workspace` when working across crates.
 
@@ -28,7 +28,7 @@ host application (external)
 elytra-map      ──depends on──> elytra-domain
 elytra-seedmap  ──depends on──> elytra-domain + elytra-map
 elytra-online   ──depends on──> elytra-domain
-elytra-dto      ──depends on──> all business crates
+elytra-dto      ──tests──> elytra-domain
 ```
 
 - **Bootstrap order matters.** `logging::init()` → `host::init(Config { identity, paths })` (once per process) → `util::set_handle(tokio::runtime::Handle::current())`. Optional: `persist::set_recovery_hook(...)` and `game::version::watch::init_with_sink(...)`.
