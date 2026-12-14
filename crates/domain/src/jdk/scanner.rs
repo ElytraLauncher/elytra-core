@@ -278,10 +278,38 @@ fn candidate_dirs() -> Vec<String> {
 
 #[cfg(target_os = "macos")]
 fn candidate_dirs() -> Vec<String> {
-    env("HOME")
-        .map(|h| format!("{}/Library/Java/JavaVirtualMachines", h))
-        .into_iter()
-        .collect()
+    let mut dirs = Vec::new();
+    // 系统级 JVM：.pkg 装到 /Library（非用户 ~/Library），与 Windows/Linux 扫系统目录对齐
+    dirs.push("/Library/Java/JavaVirtualMachines".into());
+    if let Some(h) = env("HOME") {
+        dirs.push(format!("{h}/Library/Java/JavaVirtualMachines"));
+        dirs.push(format!("{h}/.jdks"));
+        dirs.push(format!("{h}/.sdkman/candidates/java"));
+    }
+    // Homebrew openjdk 为 keg-only：枚举 opt 下 openjdk*（含 @版本），HOME 在 libexec/openjdk.jdk/Contents/Home
+    for prefix in ["/opt/homebrew/opt", "/usr/local/opt"] {
+        let Ok(entries) = std::fs::read_dir(prefix) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            if entry.file_name().to_string_lossy().starts_with("openjdk") {
+                dirs.push(
+                    entry
+                        .path()
+                        .join("libexec/openjdk.jdk/Contents/Home")
+                        .to_string_lossy()
+                        .into_owned(),
+                );
+            }
+        }
+    }
+    if let Ok(h) = std::env::var("JAVA_HOME") {
+        dirs.push(h);
+    }
+    if let Ok(h) = std::env::var("JDK_HOME") {
+        dirs.push(h);
+    }
+    dirs
 }
 
 // 从环境变量种获取（仅 Windows/macOS 的 candidate_dirs 使用；Linux 分支内联 std::env::var）
@@ -322,6 +350,31 @@ mod tests {
             "bundle 布局的 JAVA_HOME 应被深度 4 的扫描命中: {found:?}"
         );
         std::fs::remove_dir_all(&base).unwrap();
+    }
+
+    /// macOS 自动扫描须覆盖系统级 JVM 目录与 JAVA_HOME（.pkg/Homebrew 装的 JDK 不在 ~/Library 下）。
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn macos_candidate_dirs_cover_system_jvm_and_java_home() {
+        let dirs = candidate_dirs();
+        assert!(
+            dirs.iter()
+                .any(|d| d == "/Library/Java/JavaVirtualMachines"),
+            "应扫描系统级 JVM 目录: {dirs:?}"
+        );
+        let prev = std::env::var("JAVA_HOME").ok();
+        let fake = std::env::temp_dir().join(format!("elytra-jdk-home-{}", std::process::id()));
+        let fake_str = fake.to_string_lossy().into_owned();
+        std::env::set_var("JAVA_HOME", &fake);
+        let dirs = candidate_dirs();
+        match prev {
+            Some(v) => std::env::set_var("JAVA_HOME", v),
+            None => std::env::remove_var("JAVA_HOME"),
+        }
+        assert!(
+            dirs.iter().any(|d| *d == fake_str),
+            "JAVA_HOME 应纳入候选: {dirs:?}"
+        );
     }
 
     #[test]
